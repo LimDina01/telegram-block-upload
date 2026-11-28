@@ -342,6 +342,43 @@ class DLPWatchdog:
         self.hostname = socket.gethostname()
         self.reporter = IncidentReporter(self.webhook_url, SCRIPT_DIR) if self.webhook_url else None
 
+        # In-Memory Active Exemptions (Dynamic JIT Passes from Server)
+        self.active_exemptions = []
+        self.exemptions_lock = threading.Lock()
+        self.policy_sync_thread = threading.Thread(target=self._policy_sync_worker, daemon=True)
+        self.policy_sync_thread.start()
+
+    def _policy_sync_worker(self):
+        """Periodically syncs active admin exemptions from Central Management Server."""
+        import urllib.request
+        import urllib.parse
+        while True:
+            try:
+                if self.webhook_url:
+                    parsed = urllib.parse.urlparse(self.webhook_url)
+                    user = os.environ.get("USERNAME", "")
+                    base_url = f"{parsed.scheme}://{parsed.netloc}"
+                    base_urls = [base_url]
+                    if "127.0.0.1" not in base_url and "localhost" not in base_url:
+                        base_urls.append("http://127.0.0.1:5000")
+
+                    for b_url in base_urls:
+                        policy_url = f"{b_url}/api/policy?host={urllib.parse.quote(self.hostname)}&user={urllib.parse.quote(user)}"
+                        try:
+                            req = urllib.request.Request(policy_url, headers={"User-Agent": "DLP-Watchdog-Agent"})
+                            with urllib.request.urlopen(req, timeout=2) as resp:
+                                if resp.status == 200:
+                                    data = json.loads(resp.read().decode("utf-8"))
+                                    new_exemptions = data.get("exemptions", [])
+                                    with self.exemptions_lock:
+                                        self.active_exemptions = new_exemptions
+                                    break
+                        except Exception:
+                            continue
+            except Exception:
+                pass
+            time.sleep(3.0)
+
     def is_violation(self, file_path: str) -> Optional[str]:
         """
         Determines whether the accessed file violates DLP policy.
@@ -374,9 +411,48 @@ class DLPWatchdog:
             if not any(norm_path_lower.endswith(e) for e in self.blocked_extensions):
                 return None
 
+        # 3. Check active In-Memory Admin Exemptions (Just-In-Time Upload Pass)
+        base_name = os.path.basename(norm_path).lower()
+        now = time.time()
+        with self.exemptions_lock:
+            for ex in self.active_exemptions:
+                if ex.get("expires_at", 0) > now and ex.get("uses_remaining", 0) > 0:
+                    target_file = (ex.get("target_file") or "*").lower().strip()
+                    matched = False
+                    if target_file == "*" or target_file == base_name:
+                        matched = True
+                    elif target_file.startswith("*.") and base_name.endswith(target_file[1:]):
+                        matched = True
+
+                    if matched:
+                        # Consume one use immediately in memory
+                        ex["uses_remaining"] -= 1
+                        pass_id = ex.get("id")
+
+                        # Enqueue audit record that this pass was used
+                        if self.reporter:
+                            self.reporter.enqueue({
+                                "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                "event": "EXEMPTION_PASS_CONSUMED",
+                                "reason": f"Authorized via Admin Pass #{pass_id}",
+                                "process": "Telegram.exe",
+                                "pid": os.getpid(),
+                                "exe": "Telegram.exe",
+                                "user": os.environ.get("USERNAME", "N/A"),
+                                "host": self.hostname,
+                                "file": file_path,
+                                "file_name": os.path.basename(file_path),
+                                "file_size_bytes": os.path.getsize(file_path) if os.path.exists(file_path) else 0,
+                                "partial_sha256": calculate_partial_sha256(file_path),
+                                "action_taken": "UPLOAD_PERMITTED",
+                                "pass_id": pass_id
+                            })
+                        self.logger.info(f'"event": "UPLOAD_PERMITTED", "pass_id": {pass_id}, "file": "{file_path}"')
+                        return None  # PERMIT THE UPLOAD!
+
         _, ext = os.path.splitext(norm_path_lower)
 
-        # 3. Universal Download Protection:
+        # 4. Universal Download Protection:
         # Ignore active incoming download streams & temporary download files anywhere on PC
         # (Telegram Desktop uses .tdesktop temporary streaming files during download)
         if ".tdesktop" in norm_path_lower or ext in ('.part', '.tdesktop', '.crdownload', '.download', '.tmp'):

@@ -100,6 +100,30 @@ def test_dlp_detection():
     assert reason is not None, f"Expected loophole zip upload to be blocked, but got: {reason}"
     print(f" -> PASSED: Loophole closed! Blocked upload: {reason}")
 
+    print("[TEST 9] Testing JUST-IN-TIME EXEMPTION PASS: Active 1-Time Upload Pass...")
+    special_fbx = os.path.join(test_dir, "approved_dragon_v1.fbx")
+    with open(special_fbx, "wb") as f:
+        f.write(b"Kaydara FBX Binary  \x00\x1a\x00dragon_mesh")
+
+    # Add 1-time exemption into watchdog's in-memory active_exemptions
+    watchdog.active_exemptions = [{
+        "id": 999,
+        "target_file": "approved_dragon_v1.fbx",
+        "uses_remaining": 1,
+        "expires_at": time.time() + 900
+    }]
+
+    # First attempt: Pass is active -> Must be ALLOWED!
+    reason1 = watchdog.is_violation(special_fbx)
+    assert reason1 is None, f"Expected upload to be permitted via active pass, but got: {reason1}"
+    print(" -> PASSED: Active pass permitted upload (reason is None)!")
+    assert watchdog.active_exemptions[0]["uses_remaining"] == 0, "Expected uses_remaining to be 0 after consumption!"
+
+    # Second attempt: Pass was consumed (uses = 0) -> Must be BLOCKED!
+    reason2 = watchdog.is_violation(special_fbx)
+    assert reason2 is not None and ".fbx" in reason2, f"Expected second upload to be blocked after pass consumed, got: {reason2}"
+    print(f" -> PASSED: Pass consumed! Second upload attempt blocked: {reason2}")
+
     print("\n[SUCCESS] All DLP detection tests passed perfectly!\n")
 
     # Clean up test files
