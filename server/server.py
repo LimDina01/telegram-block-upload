@@ -680,9 +680,93 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             background: var(--badge-gray-bg);
             color: var(--badge-gray-text);
             border: 1px solid var(--border-color);
-            padding: 3px 8px; border-radius: 6px;
+            padding: 4px 10px; border-radius: 6px;
             font-size: 11px; font-weight: 700;
-            font-family: ui-monospace, monospace;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            white-space: nowrap;
+            display: inline-block;
+            letter-spacing: 0.4px;
+        }
+
+        /* Pagination Bar */
+        .pagination-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 20px;
+            border-top: 1px solid var(--border-color);
+            background: var(--bg-card);
+            font-size: 12px;
+            color: var(--text-muted);
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+        .pagination-info strong {
+            color: var(--text-main);
+            font-weight: 700;
+        }
+        .pagination-controls {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+        .page-size-selector {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+        .page-size-select {
+            background: var(--input-bg);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            outline: none;
+            cursor: pointer;
+        }
+        .page-buttons {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .page-btn {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            min-width: 32px;
+            height: 32px;
+            padding: 0 8px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .page-btn:hover:not(:disabled) {
+            background: var(--bg-card-hover);
+            border-color: var(--border-hover);
+            color: var(--accent-blue);
+        }
+        .page-btn.active {
+            background: var(--accent-blue);
+            border-color: var(--accent-blue);
+            color: #ffffff;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3);
+        }
+        .page-btn:disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+        }
+        .page-ellipsis {
+            padding: 0 4px;
+            color: var(--text-muted);
         }
 
         .reason-tag {
@@ -920,7 +1004,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                             <th style="width: 210px;">Workstation & User</th>
                             <th style="width: 140px;">Process</th>
                             <th>Target File & Path</th>
-                            <th style="width: 95px;">Size</th>
+                            <th style="width: 110px; text-align: center;">Size</th>
                             <th>Security Reason / Threat</th>
                             <th style="width: 125px; text-align: center;">Quick Action</th>
                         </tr>
@@ -936,6 +1020,27 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                         </tr>
                     </tbody>
                 </table>
+            </div>
+
+            <!-- Pagination Bar -->
+            <div class="pagination-bar" id="paginationBar">
+                <div class="pagination-info">
+                    Showing <strong id="pageRangeStart">0</strong> to <strong id="pageRangeEnd">0</strong> of <strong id="pageTotalCount">0</strong> incidents
+                </div>
+                <div class="pagination-controls">
+                    <div class="page-size-selector">
+                        <span>Rows per page:</span>
+                        <select id="pageSizeSelect" class="page-size-select" onchange="changePageSize(this.value)">
+                            <option value="10" selected>10</option>
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                        </select>
+                    </div>
+                    <div class="page-buttons" id="paginationButtons">
+                        <!-- Buttons populated dynamically -->
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -1009,6 +1114,55 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         let allExemptions = [];
         let highestKnownId = 0;
         let currentFilter = 'ALL';
+        let currentPage = 1;
+        let pageSize = 10;
+
+        function changePageSize(size) {
+            pageSize = parseInt(size, 10);
+            currentPage = 1;
+            renderIncidents(false);
+        }
+
+        function goToPage(page) {
+            currentPage = page;
+            renderIncidents(false);
+        }
+
+        function renderPaginationButtons(totalPages) {
+            const container = document.getElementById('paginationButtons');
+            if (!container) return;
+
+            if (totalPages <= 1) {
+                container.innerHTML = `<button class="page-btn active" disabled>1</button>`;
+                return;
+            }
+
+            let html = '';
+            html += `<button class="page-btn" onclick="goToPage(1)" ${currentPage === 1 ? 'disabled' : ''} title="First Page">⏮</button>`;
+            html += `<button class="page-btn" onclick="goToPage(${currentPage - 1})" ${currentPage === 1 ? 'disabled' : ''} title="Previous Page">◀</button>`;
+
+            let startPage = Math.max(1, currentPage - 2);
+            let endPage = Math.min(totalPages, currentPage + 2);
+
+            if (startPage > 1) {
+                html += `<button class="page-btn" onclick="goToPage(1)">1</button>`;
+                if (startPage > 2) html += `<span class="page-ellipsis">&hellip;</span>`;
+            }
+
+            for (let p = startPage; p <= endPage; p++) {
+                html += `<button class="page-btn ${p === currentPage ? 'active' : ''}" onclick="goToPage(${p})">${p}</button>`;
+            }
+
+            if (endPage < totalPages) {
+                if (endPage < totalPages - 1) html += `<span class="page-ellipsis">&hellip;</span>`;
+                html += `<button class="page-btn" onclick="goToPage(${totalPages})">${totalPages}</button>`;
+            }
+
+            html += `<button class="page-btn" onclick="goToPage(${currentPage + 1})" ${currentPage === totalPages ? 'disabled' : ''} title="Next Page">▶</button>`;
+            html += `<button class="page-btn" onclick="goToPage(${totalPages})" ${currentPage === totalPages ? 'disabled' : ''} title="Last Page">⏭</button>`;
+
+            container.innerHTML = html;
+        }
 
         function showToast(message, icon = '🛡️') {
             const container = document.getElementById('toastContainer');
@@ -1099,6 +1253,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
 
         function setFilter(filterType) {
             currentFilter = filterType;
+            currentPage = 1;
             document.querySelectorAll('.filter-chip').forEach(el => el.classList.remove('active'));
             if (filterType === 'ALL') document.getElementById('filterAll').classList.add('active');
             if (filterType === 'BLOCKED') document.getElementById('filterBlocked').classList.add('active');
@@ -1134,6 +1289,23 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 );
             });
 
+            const totalItems = filtered.length;
+            const totalPages = Math.ceil(totalItems / pageSize) || 1;
+            if (currentPage > totalPages) currentPage = totalPages;
+            if (currentPage < 1) currentPage = 1;
+
+            const startIdx = (currentPage - 1) * pageSize;
+            const endIdx = Math.min(startIdx + pageSize, totalItems);
+            const pageItems = filtered.slice(startIdx, endIdx);
+
+            const rangeStartEl = document.getElementById('pageRangeStart');
+            const rangeEndEl = document.getElementById('pageRangeEnd');
+            const totalCountEl = document.getElementById('pageTotalCount');
+            if (rangeStartEl) rangeStartEl.innerText = totalItems > 0 ? (startIdx + 1) : 0;
+            if (rangeEndEl) rangeEndEl.innerText = endIdx;
+            if (totalCountEl) totalCountEl.innerText = totalItems;
+            renderPaginationButtons(totalPages);
+
             if (filtered.length === 0) {
                 tbody.innerHTML = `
                     <tr>
@@ -1150,7 +1322,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             }
 
             let html = "";
-            filtered.forEach((item, index) => {
+            pageItems.forEach((item, index) => {
                 const isFlash = highlightTop && index === 0;
                 const isPermitted = (item.action_taken || "").toUpperCase().includes("PERMITTED");
                 const badgeHtml = isPermitted 
@@ -1194,7 +1366,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                                 </div>
                             </div>
                         </td>
-                        <td><span class="size-badge">${escapeHtml(item.file_size_str || 'N/A')}</span></td>
+                        <td style="text-align: center;"><span class="size-badge">${escapeHtml(item.file_size_str || 'N/A')}</span></td>
                         <td><div class="reason-tag">${reasonHtml}</div></td>
                         <td style="text-align: center;">${actionBtnHtml}</td>
                     </tr>
@@ -1204,6 +1376,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         }
 
         function filterIncidents() {
+            currentPage = 1;
             renderIncidents(false);
         }
 
