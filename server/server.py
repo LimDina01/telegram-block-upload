@@ -588,7 +588,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         }
         .btn-clear:hover { background: var(--accent-red); color: white; }
 
-        /* Table Card & Sticky Header */
+        /* Table Card & Full Height Flow */
         .table-card {
             background: var(--bg-card);
             border: 1px solid var(--border-color);
@@ -596,7 +596,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             overflow: hidden;
             box-shadow: var(--shadow-card);
         }
-        .table-responsive { width: 100%; overflow-x: auto; max-height: 640px; }
+        .table-responsive { width: 100%; overflow-x: auto; }
         
         table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
         thead {
