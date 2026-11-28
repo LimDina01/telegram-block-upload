@@ -293,216 +293,528 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
     <title>DLP Incident & Security Operations Center</title>
     <style>
         :root {
-            /* Night (Dark) Theme - Default */
-            --bg-primary: #0f172a;
-            --bg-card: #1e293b;
-            --bg-card-hover: #334155;
-            --border-color: #334155;
+            /* Night / Dark Theme */
+            --bg-body: #0b1120;
+            --bg-card: #151f32;
+            --bg-card-hover: #1e2c45;
+            --bg-card-subtle: #111a2c;
+            --border-color: #24324d;
+            --border-hover: #3b82f6;
             --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-            --thead-bg: rgba(15, 23, 42, 0.75);
-            --accent-red: #ef4444;
-            --accent-red-bg: rgba(239, 68, 68, 0.15);
+            --text-secondary: #cbd5e1;
+            --text-muted: #8496b0;
+            --thead-bg: rgba(17, 26, 44, 0.95);
+            
+            --accent-red: #f43f5e;
+            --accent-red-bg: rgba(244, 63, 94, 0.12);
+            --accent-red-border: rgba(244, 63, 94, 0.35);
+            
             --accent-green: #10b981;
-            --accent-green-bg: rgba(16, 185, 129, 0.15);
+            --accent-green-bg: rgba(16, 185, 129, 0.12);
+            --accent-green-border: rgba(16, 185, 129, 0.35);
+            
             --accent-blue: #3b82f6;
+            --accent-blue-bg: rgba(59, 130, 246, 0.12);
+            
             --accent-amber: #f59e0b;
-            --accent-amber-bg: rgba(245, 158, 11, 0.15);
-            --code-pill-bg: #0f172a;
+            --accent-amber-bg: rgba(245, 158, 11, 0.12);
+            
+            --accent-purple: #8b5cf6;
+            --accent-purple-bg: rgba(139, 92, 246, 0.12);
+            
+            --code-pill-bg: #0b1324;
             --code-pill-color: #38bdf8;
-            --input-bg: #1e293b;
-            --table-hover: rgba(51, 65, 85, 0.4);
-            --badge-gray-bg: #334155;
-            --badge-gray-text: #cbd5e1;
-            --file-color: #f43f5e;
+            --input-bg: #151f32;
+            --table-hover: rgba(36, 50, 77, 0.5);
+            --badge-gray-bg: #223048;
+            --badge-gray-text: #94a3b8;
+            --shadow-card: 0 4px 20px -2px rgba(0, 0, 0, 0.4);
+            --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
         }
 
         [data-theme="light"] {
-            /* Day (Light) Theme - Crisp & Clean */
-            --bg-primary: #f8fafc;
+            /* Day / Light Theme - Crisp, High-Contrast Enterprise SOC */
+            --bg-body: #f1f5f9;
             --bg-card: #ffffff;
-            --bg-card-hover: #f1f5f9;
+            --bg-card-hover: #f8fafc;
+            --bg-card-subtle: #f8fafc;
             --border-color: #e2e8f0;
+            --border-hover: #3b82f6;
             --text-main: #0f172a;
+            --text-secondary: #334155;
             --text-muted: #64748b;
-            --thead-bg: #f1f5f9;
+            --thead-bg: #f8fafc;
+            
             --accent-red: #e11d48;
-            --accent-red-bg: rgba(225, 29, 72, 0.1);
+            --accent-red-bg: #fff1f2;
+            --accent-red-border: #fecdd3;
+            
             --accent-green: #059669;
-            --accent-green-bg: rgba(5, 150, 105, 0.1);
+            --accent-green-bg: #ecfdf5;
+            --accent-green-border: #a7f3d0;
+            
             --accent-blue: #2563eb;
+            --accent-blue-bg: #eff6ff;
+            
             --accent-amber: #d97706;
-            --accent-amber-bg: rgba(217, 119, 6, 0.1);
+            --accent-amber-bg: #fffbeb;
+            
+            --accent-purple: #7c3aed;
+            --accent-purple-bg: #f5f3ff;
+            
             --code-pill-bg: #f1f5f9;
             --code-pill-color: #0284c7;
             --input-bg: #ffffff;
             --table-hover: #f8fafc;
-            --badge-gray-bg: #e2e8f0;
+            --badge-gray-bg: #f1f5f9;
             --badge-gray-text: #475569;
-            --file-color: #e11d48;
+            --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.05), 0 20px 25px -5px rgba(0, 0, 0, 0.03);
+            --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
         }
 
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-        body { background-color: var(--bg-primary); color: var(--text-main); padding: 24px; min-height: 100vh; transition: background-color 0.2s ease, color 0.2s ease; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", Helvetica, Arial, sans-serif; }
+        body { background-color: var(--bg-body); color: var(--text-main); padding: 24px 28px; min-height: 100vh; transition: background-color 0.2s ease, color 0.2s ease; line-height: 1.5; }
         
-        .container { max-width: 1440px; margin: 0 auto; }
+        .container { max-width: 1520px; margin: 0 auto; }
         
         /* Header */
-        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border-color); }
-        .logo-group { display: flex; align-items: center; gap: 14px; }
-        .shield-icon { font-size: 32px; }
-        h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; }
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--border-color); }
+        .logo-group { display: flex; align-items: center; gap: 16px; }
+        .shield-icon-badge {
+            width: 48px; height: 48px;
+            background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+            border-radius: 14px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 26px;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+        }
+        .header-title-row { display: flex; align-items: center; gap: 10px; }
+        h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.4px; color: var(--text-main); }
+        .version-tag {
+            font-size: 11px; font-weight: 700;
+            background: var(--accent-blue-bg); color: var(--accent-blue);
+            padding: 2px 8px; border-radius: 999px;
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            letter-spacing: 0.5px;
+        }
         .subtitle { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
         
-        .header-actions { display: flex; align-items: center; gap: 12px; }
-        .theme-toggle-btn {
+        .header-actions { display: flex; align-items: center; gap: 14px; }
+        
+        /* Sleek Theme Switch */
+        .theme-switch-btn {
             background: var(--bg-card);
             color: var(--text-main);
             border: 1px solid var(--border-color);
-            padding: 8px 14px;
+            padding: 7px 14px;
             border-radius: 999px;
             font-size: 12px;
             font-weight: 600;
             display: inline-flex;
             align-items: center;
-            gap: 7px;
+            gap: 8px;
             cursor: pointer;
+            box-shadow: var(--shadow-sm);
             transition: all 0.2s ease;
         }
-        .theme-toggle-btn:hover { background: var(--bg-card-hover); border-color: var(--accent-blue); }
-        .status-pill { display: flex; align-items: center; gap: 8px; background: var(--accent-green-bg); color: var(--accent-green); padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid rgba(16, 185, 129, 0.3); }
-        .pulse-dot { width: 8px; height: 8px; background: var(--accent-green); border-radius: 50%; box-shadow: 0 0 8px var(--accent-green); animation: pulse 1.8s infinite; }
-        @keyframes pulse { 0% { opacity: 0.4; } 50% { opacity: 1; } 100% { opacity: 0.4; } }
-
-        /* Stats Cards */
-        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 24px; }
-        .stat-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 18px 20px; transition: transform 0.2s, border-color 0.2s, background-color 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.04); }
-        .stat-card:hover { transform: translateY(-2px); border-color: var(--accent-blue); }
-        .stat-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 6px; }
-        .stat-value { font-size: 30px; font-weight: 700; color: var(--text-main); }
-        .stat-value.red { color: var(--accent-red); }
-        .stat-value.blue { color: var(--accent-blue); }
-        .stat-value.green { color: var(--accent-green); }
-        .stat-value.amber { color: var(--accent-amber); }
-
-        /* Toolbar */
-        .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
-        .search-box { flex: 1; min-width: 260px; max-width: 450px; position: relative; }
-        .search-input { width: 100%; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-main); padding: 10px 16px 10px 38px; border-radius: 8px; font-size: 14px; outline: none; transition: border-color 0.2s, background-color 0.2s; }
-        .search-input:focus { border-color: var(--accent-blue); }
-        .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 14px; color: var(--text-muted); }
-
-        .btn-group { display: flex; gap: 10px; flex-wrap: wrap; }
-        button { cursor: pointer; border: none; font-size: 13px; font-weight: 600; border-radius: 8px; padding: 10px 16px; display: inline-flex; align-items: center; gap: 8px; transition: all 0.2s; }
-        .btn-primary { background: var(--accent-blue); color: white; }
-        .btn-primary:hover { background: #2563eb; }
-        .btn-success { background: var(--accent-green); color: white; }
-        .btn-success:hover { background: #059669; }
-        .btn-secondary { background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-color); }
-        .btn-secondary:hover { background: var(--bg-card-hover); }
-        .btn-danger { background: var(--accent-red-bg); color: var(--accent-red); border: 1px solid rgba(239, 68, 68, 0.3); }
-        .btn-danger:hover { background: var(--accent-red); color: white; }
-
-        /* Active Passes Card Section */
-        .passes-card { background: var(--bg-card); border: 1px solid var(--accent-green); border-radius: 12px; padding: 16px 20px; margin-bottom: 24px; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.08); }
-        .passes-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-        .passes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
-        .pass-item { background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; }
-        .pass-details { display: flex; flex-direction: column; gap: 2px; }
-        .pass-target { font-weight: 600; font-size: 13px; color: var(--accent-green); }
-        .pass-meta { font-size: 11px; color: var(--text-muted); }
-
-        /* Table */
-        .table-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.04); }
-        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
-        thead { background: var(--thead-bg); border-bottom: 1px solid var(--border-color); }
-        th { padding: 14px 16px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; }
-        td { padding: 14px 16px; border-bottom: 1px solid var(--border-color); vertical-align: middle; }
-        tr:last-child td { border-bottom: none; }
-        tbody tr { transition: background 0.15s; }
-        tbody tr:hover { background: var(--table-hover); }
-        .new-row-flash { animation: flashRed 1.8s ease-out; }
-        @keyframes flashRed { 0% { background: rgba(239, 68, 68, 0.35); } 100% { background: transparent; } }
-
-        /* Badges & Elements */
-        .badge { display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
-        .badge-red { background: var(--accent-red-bg); color: var(--accent-red); border: 1px solid rgba(239, 68, 68, 0.4); }
-        .badge-green { background: var(--accent-green-bg); color: var(--accent-green); border: 1px solid rgba(16, 185, 129, 0.4); }
-        .badge-amber { background: var(--accent-amber-bg); color: var(--accent-amber); border: 1px solid rgba(245, 158, 11, 0.4); }
-        .badge-gray { background: var(--badge-gray-bg); color: var(--badge-gray-text); border: 1px solid var(--border-color); }
-        .code-pill { background: var(--code-pill-bg); color: var(--code-pill-color); border: 1px solid var(--border-color); padding: 3px 7px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-        .host-user { display: flex; flex-direction: column; }
-        .host-name { font-weight: 600; color: var(--text-main); }
-        .user-name { font-size: 11px; color: var(--text-muted); }
-        .file-info { display: flex; flex-direction: column; }
-        .file-name { font-weight: 600; color: var(--file-color); display: flex; align-items: center; gap: 6px; }
-        .file-path { font-size: 11px; color: var(--text-muted); max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-        .btn-mini-allow {
-            background: var(--accent-green-bg);
-            color: var(--accent-green);
-            border: 1px solid rgba(16, 185, 129, 0.3);
-            padding: 4px 8px;
-            font-size: 11px;
-            border-radius: 6px;
-            cursor: pointer;
-            font-weight: 600;
-            margin-left: 6px;
-            transition: all 0.2s;
+        .theme-switch-btn:hover { background: var(--bg-card-hover); border-color: var(--accent-blue); }
+        
+        /* Status Pill */
+        .status-pill {
+            display: flex; align-items: center; gap: 8px;
+            background: var(--accent-green-bg); color: var(--accent-green);
+            padding: 7px 16px; border-radius: 999px;
+            font-size: 12px; font-weight: 700; letter-spacing: 0.5px;
+            border: 1px solid var(--accent-green-border);
+            box-shadow: var(--shadow-sm);
         }
-        .btn-mini-allow:hover { background: var(--accent-green); color: white; }
-
-        .empty-state { text-align: center; padding: 60px 20px; color: var(--text-muted); }
-        .empty-icon { font-size: 42px; margin-bottom: 12px; opacity: 0.6; }
-
-        /* Modal Styles */
-        .modal-overlay {
-            display: none;
-            position: fixed;
-            top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(0, 0, 0, 0.7);
-            z-index: 1000;
-            justify-content: center;
-            align-items: center;
+        .pulse-dot {
+            width: 8px; height: 8px;
+            background: var(--accent-green);
+            border-radius: 50%;
+            box-shadow: 0 0 10px var(--accent-green);
+            animation: pulse 1.8s infinite;
         }
-        .modal-content {
+        @keyframes pulse { 0% { opacity: 0.3; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0.3; transform: scale(0.9); } }
+
+        /* Stats Grid */
+        .stats-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-bottom: 24px; }
+        @media (max-width: 1200px) { .stats-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); } }
+        
+        .stat-card {
             background: var(--bg-card);
             border: 1px solid var(--border-color);
             border-radius: 14px;
-            width: 90%; max-width: 520px;
-            padding: 24px;
-            box-shadow: 0 12px 36px rgba(0,0,0,0.5);
-            animation: modalPop 0.2s ease-out;
+            padding: 18px 20px;
+            box-shadow: var(--shadow-card);
+            position: relative;
+            overflow: hidden;
+            transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+            display: flex; flex-direction: column; justify-content: space-between;
         }
-        @keyframes modalPop { 0% { transform: scale(0.95); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
-        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-        .modal-title { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-        .modal-close { cursor: pointer; font-size: 22px; color: var(--text-muted); line-height: 1; }
-        .modal-close:hover { color: var(--accent-red); }
-        .form-group { margin-bottom: 14px; }
-        .form-label { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
-        .form-input { width: 100%; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-main); padding: 10px 14px; border-radius: 8px; font-size: 14px; outline: none; }
-        .form-input:focus { border-color: var(--accent-blue); }
-        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-        .modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+        .stat-card:hover {
+            transform: translateY(-2px);
+            border-color: var(--border-hover);
+            box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1);
+        }
+        .stat-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .stat-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); }
+        .stat-icon {
+            width: 34px; height: 34px; border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 16px;
+        }
+        .icon-red { background: var(--accent-red-bg); color: var(--accent-red); }
+        .icon-amber { background: var(--accent-amber-bg); color: var(--accent-amber); }
+        .icon-green { background: var(--accent-green-bg); color: var(--accent-green); }
+        .icon-blue { background: var(--accent-blue-bg); color: var(--accent-blue); }
+        .icon-purple { background: var(--accent-purple-bg); color: var(--accent-purple); }
 
-        footer { margin-top: 24px; text-align: center; font-size: 12px; color: var(--text-muted); }
+        .stat-value { font-size: 32px; font-weight: 800; line-height: 1.1; margin-bottom: 4px; }
+        .stat-value.red { color: var(--accent-red); }
+        .stat-value.amber { color: var(--accent-amber); }
+        .stat-value.green { color: var(--accent-green); }
+        .stat-value.blue { color: var(--accent-blue); }
+        .stat-value.purple { color: var(--accent-purple); }
+        .stat-subtext { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 4px; }
+
+        /* Active Passes Section */
+        .passes-section {
+            background: linear-gradient(135deg, var(--bg-card) 0%, var(--bg-card-subtle) 100%);
+            border: 1px solid var(--accent-green-border);
+            border-radius: 14px;
+            padding: 16px 20px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 16px rgba(16, 185, 129, 0.1);
+            animation: fadeIn 0.3s ease;
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .passes-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+        .passes-title-group { display: flex; align-items: center; gap: 10px; }
+        .passes-title { font-size: 14px; font-weight: 700; color: var(--accent-green); }
+        .passes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+        
+        .pass-chip {
+            background: var(--bg-body);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 12px 14px;
+            display: flex; justify-content: space-between; align-items: center;
+            box-shadow: var(--shadow-sm);
+        }
+        .pass-chip-left { display: flex; flex-direction: column; gap: 3px; }
+        .pass-chip-title { font-size: 13px; font-weight: 700; color: var(--text-main); display: flex; align-items: center; gap: 6px; }
+        .pass-chip-meta { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 8px; }
+        .pass-badge-time {
+            font-weight: 700; color: var(--accent-green);
+            background: var(--accent-green-bg); padding: 1px 6px; border-radius: 4px;
+        }
+
+        /* Toolbar & Controls */
+        .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+        .toolbar-left { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 320px; }
+        
+        .search-wrapper { position: relative; flex: 1; max-width: 440px; }
+        .search-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; color: var(--text-muted); pointer-events: none; }
+        .search-input {
+            width: 100%;
+            background: var(--input-bg);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 10px 14px 10px 40px;
+            border-radius: 10px;
+            font-size: 13px;
+            outline: none;
+            transition: all 0.2s ease;
+            box-shadow: var(--shadow-sm);
+        }
+        .search-input:focus { border-color: var(--accent-blue); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15); }
+        
+        /* Filter Chips */
+        .filter-chips { display: flex; align-items: center; gap: 6px; }
+        .filter-chip {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-muted);
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .filter-chip:hover { color: var(--text-main); border-color: var(--border-hover); }
+        .filter-chip.active { background: var(--accent-blue-bg); color: var(--accent-blue); border-color: var(--accent-blue); }
+
+        .toolbar-right { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        
+        /* Buttons */
+        .btn {
+            cursor: pointer; border: none;
+            font-size: 13px; font-weight: 600;
+            border-radius: 9px; padding: 9px 15px;
+            display: inline-flex; align-items: center; gap: 7px;
+            transition: all 0.15s ease;
+            box-shadow: var(--shadow-sm);
+        }
+        .btn:active { transform: scale(0.98); }
+        
+        .btn-grant-pass {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: #ffffff;
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+        }
+        .btn-grant-pass:hover { filter: brightness(1.08); }
+        
+        .btn-export {
+            background: var(--bg-card);
+            color: var(--text-main);
+            border: 1px solid var(--border-color);
+        }
+        .btn-export:hover { background: var(--bg-card-hover); border-color: var(--accent-blue); color: var(--accent-blue); }
+        
+        .btn-simulate {
+            background: var(--bg-card);
+            color: var(--text-main);
+            border: 1px solid var(--border-color);
+        }
+        .btn-simulate:hover { background: var(--bg-card-hover); border-color: var(--accent-purple); color: var(--accent-purple); }
+        
+        .btn-clear {
+            background: var(--accent-red-bg);
+            color: var(--accent-red);
+            border: 1px solid var(--accent-red-border);
+        }
+        .btn-clear:hover { background: var(--accent-red); color: white; }
+
+        /* Table Card & Sticky Header */
+        .table-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: var(--shadow-card);
+        }
+        .table-responsive { width: 100%; overflow-x: auto; max-height: 640px; }
+        
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+        thead {
+            position: sticky; top: 0; z-index: 10;
+            background: var(--thead-bg);
+            backdrop-filter: blur(8px);
+            border-bottom: 1px solid var(--border-color);
+        }
+        th {
+            padding: 14px 16px;
+            font-weight: 700;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 0.6px;
+            white-space: nowrap;
+        }
+        td {
+            padding: 13px 16px;
+            border-bottom: 1px solid var(--border-color);
+            vertical-align: middle;
+        }
+        tr:last-child td { border-bottom: none; }
+        tbody tr { transition: background 0.15s ease; }
+        tbody tr:hover { background: var(--table-hover); }
+        
+        .new-row-flash { animation: flashHighlight 1.8s ease-out; }
+        @keyframes flashHighlight { 0% { background: rgba(244, 63, 94, 0.25); } 100% { background: transparent; } }
+
+        /* Table Elements & Badges */
+        .status-badge {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 4px 10px; border-radius: 6px;
+            font-size: 11px; font-weight: 800; letter-spacing: 0.6px;
+            text-transform: uppercase;
+        }
+        .status-blocked {
+            background: var(--accent-red-bg);
+            color: var(--accent-red);
+            border: 1px solid var(--accent-red-border);
+        }
+        .status-permitted {
+            background: var(--accent-green-bg);
+            color: var(--accent-green);
+            border: 1px solid var(--accent-green-border);
+        }
+
+        .host-user-box { display: flex; flex-direction: column; gap: 2px; }
+        .host-title { font-weight: 700; color: var(--text-main); font-size: 13px; display: flex; align-items: center; gap: 5px; }
+        .user-title { font-size: 11px; color: var(--text-muted); display: flex; align-items: center; gap: 5px; }
+
+        .process-pill {
+            background: var(--code-pill-bg);
+            color: var(--code-pill-color);
+            border: 1px solid var(--border-color);
+            padding: 3px 8px; border-radius: 6px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 12px; font-weight: 600;
+            display: inline-flex; align-items: center; gap: 5px;
+        }
+        .pid-tag { font-size: 11px; color: var(--text-muted); margin-left: 3px; font-weight: normal; }
+
+        .file-cell { display: flex; flex-direction: column; gap: 3px; max-width: 380px; }
+        .file-title { font-weight: 700; color: var(--accent-red); font-size: 13px; display: flex; align-items: center; gap: 6px; word-break: break-all; }
+        .file-title.permitted { color: var(--accent-green); }
+        
+        .path-row { display: flex; align-items: center; gap: 6px; }
+        .path-text {
+            font-size: 11px; color: var(--text-muted);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            max-width: 320px;
+        }
+        .btn-copy-path {
+            background: none; border: none; cursor: pointer;
+            color: var(--text-muted); font-size: 11px; padding: 2px 4px; border-radius: 4px;
+            transition: all 0.15s;
+        }
+        .btn-copy-path:hover { color: var(--accent-blue); background: var(--accent-blue-bg); }
+
+        .size-badge {
+            background: var(--badge-gray-bg);
+            color: var(--badge-gray-text);
+            border: 1px solid var(--border-color);
+            padding: 3px 8px; border-radius: 6px;
+            font-size: 11px; font-weight: 700;
+            font-family: ui-monospace, monospace;
+        }
+
+        .reason-tag {
+            font-size: 12px; line-height: 1.4;
+            color: var(--text-secondary);
+            display: flex; align-items: flex-start; gap: 6px;
+        }
+
+        /* Dedicated Action Column Button */
+        .btn-quick-allow {
+            background: var(--accent-green-bg);
+            color: var(--accent-green);
+            border: 1px solid var(--accent-green-border);
+            padding: 6px 12px;
+            font-size: 11px; font-weight: 700;
+            border-radius: 7px;
+            cursor: pointer;
+            display: inline-flex; align-items: center; gap: 5px;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+        }
+        .btn-quick-allow:hover {
+            background: var(--accent-green);
+            color: #ffffff;
+            box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
+        }
+
+        .empty-state { text-align: center; padding: 64px 20px; color: var(--text-muted); }
+        .empty-icon { font-size: 44px; margin-bottom: 12px; opacity: 0.7; }
+
+        /* Modal Dialog */
+        .modal-overlay {
+            display: none;
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(11, 17, 32, 0.75);
+            backdrop-filter: blur(6px);
+            z-index: 1000;
+            justify-content: center; align-items: center;
+        }
+        .modal-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            width: 90%; max-width: 520px;
+            padding: 24px 28px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+            animation: modalScale 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        @keyframes modalScale { from { transform: scale(0.96); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+        .modal-title { font-size: 17px; font-weight: 700; color: var(--text-main); display: flex; align-items: center; gap: 8px; }
+        .modal-close { cursor: pointer; font-size: 20px; color: var(--text-muted); line-height: 1; }
+        .modal-close:hover { color: var(--accent-red); }
+        
+        .modal-desc { font-size: 13px; color: var(--text-muted); margin-bottom: 16px; line-height: 1.4; }
+        
+        .form-group { margin-bottom: 14px; }
+        .form-label { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 6px; }
+        .form-input {
+            width: 100%;
+            background: var(--input-bg);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 10px 14px;
+            border-radius: 9px;
+            font-size: 13px;
+            outline: none;
+            transition: all 0.15s;
+        }
+        .form-input:focus { border-color: var(--accent-blue); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15); }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        
+        /* Presets chips */
+        .preset-row { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+        .preset-chip {
+            background: var(--bg-card-subtle);
+            border: 1px solid var(--border-color);
+            color: var(--text-muted);
+            padding: 3px 8px; border-radius: 6px;
+            font-size: 11px; font-weight: 600; cursor: pointer;
+        }
+        .preset-chip:hover { color: var(--accent-blue); border-color: var(--accent-blue); }
+
+        .modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+
+        /* Toast Popup */
+        .toast-container {
+            position: fixed; bottom: 24px; right: 24px;
+            display: flex; flex-direction: column; gap: 10px;
+            z-index: 2000; pointer-events: none;
+        }
+        .toast {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 12px 18px; border-radius: 10px;
+            font-size: 13px; font-weight: 600;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+            display: flex; align-items: center; gap: 10px;
+            animation: slideInToast 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+            pointer-events: auto;
+        }
+        @keyframes slideInToast { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+        footer {
+            margin-top: 28px; padding-top: 16px;
+            border-top: 1px solid var(--border-color);
+            display: flex; justify-content: space-between; align-items: center;
+            font-size: 12px; color: var(--text-muted);
+            flex-wrap: wrap; gap: 10px;
+        }
     </style>
 </head>
 <body>
     <div class="container">
+        <!-- Header -->
         <header>
             <div class="logo-group">
-                <span class="shield-icon">🛡️</span>
+                <div class="shield-icon-badge">🛡️</div>
                 <div>
-                    <h1>DLP Incident & Security Operations Center</h1>
+                    <div class="header-title-row">
+                        <h1>DLP Incident & Security Operations Center</h1>
+                        <span class="version-tag">ENTERPRISE JIT</span>
+                    </div>
                     <div class="subtitle">Real-Time 3D Asset Leak Protection & Central Policy Authority</div>
                 </div>
             </div>
             <div class="header-actions">
-                <button class="theme-toggle-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Switch Day/Night Mode">
+                <button class="theme-switch-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle Day/Night Mode">
                     <span id="themeIcon">☀️</span>
-                    <span id="themeLabel">Day Mode</span>
+                    <span id="themeLabel">Light Mode</span>
                 </button>
                 <div class="status-pill">
                     <span class="pulse-dot"></span>
@@ -514,113 +826,159 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         <!-- Stats Overview -->
         <div class="stats-grid">
             <div class="stat-card">
-                <div class="stat-label">Total Violations Intercepted</div>
+                <div class="stat-card-header">
+                    <span class="stat-label">Total Interceptions</span>
+                    <div class="stat-icon icon-red">🛡️</div>
+                </div>
                 <div class="stat-value red" id="stat-total">0</div>
+                <div class="stat-subtext">Total leaks stopped by agent</div>
             </div>
+            
             <div class="stat-card">
-                <div class="stat-label">Blocked Today</div>
+                <div class="stat-card-header">
+                    <span class="stat-label">Blocked Today</span>
+                    <div class="stat-icon icon-amber">⚡</div>
+                </div>
                 <div class="stat-value amber" id="stat-today">0</div>
+                <div class="stat-subtext">Incidents in the last 24h</div>
             </div>
+
             <div class="stat-card">
-                <div class="stat-label">Active Upload Passes</div>
+                <div class="stat-card-header">
+                    <span class="stat-label">Active Upload Passes</span>
+                    <div class="stat-icon icon-green">🎟️</div>
+                </div>
                 <div class="stat-value green" id="stat-passes">0</div>
+                <div class="stat-subtext">Temporary authorized passes</div>
             </div>
+
             <div class="stat-card">
-                <div class="stat-label">Monitored Workstations</div>
+                <div class="stat-card-header">
+                    <span class="stat-label">Monitored PCs</span>
+                    <div class="stat-icon icon-blue">💻</div>
+                </div>
                 <div class="stat-value blue" id="stat-hosts">0</div>
+                <div class="stat-subtext">Connected active workstations</div>
             </div>
+
             <div class="stat-card">
-                <div class="stat-label">Identified Artists</div>
-                <div class="stat-value green" id="stat-users">0</div>
+                <div class="stat-card-header">
+                    <span class="stat-label">Identified Artists</span>
+                    <div class="stat-icon icon-purple">👥</div>
+                </div>
+                <div class="stat-value purple" id="stat-users">0</div>
+                <div class="stat-subtext">Distinct accounts tracked</div>
             </div>
         </div>
 
         <!-- Active Passes Section (Appears dynamically when passes are active) -->
-        <div id="passesSection" class="passes-card" style="display: none;">
+        <div id="passesSection" class="passes-section" style="display: none;">
             <div class="passes-header">
-                <div style="display: flex; align-items: center; gap: 10px;">
+                <div class="passes-title-group">
                     <span style="font-size: 20px;">🎟️</span>
                     <div>
-                        <strong style="font-size: 14px; color: var(--accent-green);">Active Temporary Upload Passes</strong>
-                        <div style="font-size: 11px; color: var(--text-muted);">Workstations authorized for temporary upload exemptions</div>
+                        <strong class="passes-title">Active Temporary Upload Passes (In-Memory JIT)</strong>
+                        <div style="font-size: 11px; color: var(--text-muted);">Workstations authorized to upload restricted assets within active time-window</div>
                     </div>
                 </div>
-                <button onclick="openPassModal()" class="btn-success" style="padding: 6px 12px; font-size: 12px;">+ Grant Another Pass</button>
+                <button onclick="openPassModal()" class="btn btn-grant-pass" style="padding: 6px 14px; font-size: 12px;">+ Issue New Pass</button>
             </div>
             <div id="passesGrid" class="passes-grid">
-                <!-- Dynamically populated pass cards -->
+                <!-- Dynamically populated pass chips -->
             </div>
         </div>
 
-        <!-- Controls Toolbar -->
+        <!-- Toolbar & Filter Controls -->
         <div class="toolbar">
-            <div class="search-box">
-                <span class="search-icon">🔍</span>
-                <input type="text" id="searchInput" class="search-input" placeholder="Filter by computer, artist, file name or reason..." oninput="filterIncidents()">
+            <div class="toolbar-left">
+                <div class="search-wrapper">
+                    <span class="search-icon">🔍</span>
+                    <input type="text" id="searchInput" class="search-input" placeholder="Filter by computer, artist, file name or reason..." oninput="filterIncidents()">
+                </div>
+                <div class="filter-chips">
+                    <button class="filter-chip active" id="filterAll" onclick="setFilter('ALL')">All (<span id="countAll">0</span>)</button>
+                    <button class="filter-chip" id="filterBlocked" onclick="setFilter('BLOCKED')">🛑 Blocked (<span id="countBlocked">0</span>)</button>
+                    <button class="filter-chip" id="filterPermitted" onclick="setFilter('PERMITTED')">✅ Permitted (<span id="countPermitted">0</span>)</button>
+                </div>
             </div>
-            <div class="btn-group">
-                <button class="btn-success" onclick="openPassModal()">🎟️ Grant Upload Pass</button>
-                <button class="btn-primary" onclick="exportCSV()">📊 Export CSV</button>
-                <button class="btn-secondary" onclick="triggerTestSimulation()">🧪 Simulate Leak</button>
-                <button class="btn-danger" onclick="clearLogs()">🗑️ Clear Logs</button>
+            <div class="toolbar-right">
+                <button class="btn btn-grant-pass" onclick="openPassModal()">🎟️ Grant Upload Pass</button>
+                <button class="btn btn-export" onclick="exportCSV()">📊 Export CSV</button>
+                <button class="btn btn-simulate" onclick="triggerTestSimulation()">🧪 Simulate Leak</button>
+                <button class="btn btn-clear" onclick="clearLogs()">🗑️ Clear Logs</button>
             </div>
         </div>
 
         <!-- Incident Feed Table -->
         <div class="table-card">
-            <table>
-                <thead>
-                    <tr>
-                        <th style="width: 140px;">Action Taken</th>
-                        <th style="width: 170px;">Timestamp</th>
-                        <th style="width: 220px;">Workstation & User</th>
-                        <th style="width: 150px;">Process</th>
-                        <th>Target File</th>
-                        <th style="width: 110px;">File Size</th>
-                        <th>Security Reason</th>
-                    </tr>
-                </thead>
-                <tbody id="incidentTableBody">
-                    <tr>
-                        <td colspan="7">
-                            <div class="empty-state">
-                                <div class="empty-icon">🛡️</div>
-                                <h3>Loading security incident records...</h3>
-                            </div>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width: 110px;">Status</th>
+                            <th style="width: 160px;">Timestamp</th>
+                            <th style="width: 210px;">Workstation & User</th>
+                            <th style="width: 140px;">Process</th>
+                            <th>Target File & Path</th>
+                            <th style="width: 95px;">Size</th>
+                            <th>Security Reason / Threat</th>
+                            <th style="width: 125px; text-align: center;">Quick Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="incidentTableBody">
+                        <tr>
+                            <td colspan="8">
+                                <div class="empty-state">
+                                    <div class="empty-icon">🛡️</div>
+                                    <h3>Loading security incident records...</h3>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
 
+        <!-- Footer -->
         <footer>
-            Enterprise Data Loss Prevention System &bull; Active Real-Time Protection &bull; Zero External Dependencies
+            <div>Enterprise Data Loss Prevention System &bull; Active Real-Time Telegram Interception &bull; In-Memory JIT Authority</div>
+            <div>Local Endpoint: <code id="localIpLabel" style="font-family: monospace; color: var(--accent-blue);">127.0.0.1:5000</code></div>
         </footer>
     </div>
 
     <!-- Grant Temporary Pass Modal -->
     <div id="passModal" class="modal-overlay">
-        <div class="modal-content">
+        <div class="modal-card">
             <div class="modal-header">
                 <div class="modal-title">🎟️ Grant Temporary Upload Pass</div>
                 <div class="modal-close" onclick="closePassModal()">&times;</div>
             </div>
-            <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">
-                Permits an artist to legitimately upload a restricted 3D asset or archive. The pass is enforced centrally and automatically burns/expires upon use.
+            <p class="modal-desc">
+                Authorizes a workstation to legitimately upload restricted 3D assets. The pass is enforced in-memory and automatically burns upon single-use or expiration.
             </p>
             <div class="form-group">
-                <label class="form-label">Workstation Computer Name</label>
+                <label class="form-label">Target Workstation (Hostname)</label>
                 <input type="text" id="passHostname" class="form-input" placeholder="e.g. XAS0001095 or * (All Workstations)">
+                <div class="preset-row">
+                    <span class="preset-chip" onclick="fillHost('*')">* (All Workstations)</span>
+                    <span class="preset-chip" onclick="fillHost('XAS0001095')">This PC (XAS0001095)</span>
+                </div>
             </div>
             <div class="form-group">
-                <label class="form-label">Allowed File Name / Pattern</label>
-                <input type="text" id="passTargetFile" class="form-input" placeholder="e.g. Hero_Dragon.fbx, *.zip, or * (Any file)">
+                <label class="form-label">Allowed File Name / Wildcard Pattern</label>
+                <input type="text" id="passTargetFile" class="form-input" placeholder="e.g. Character_V2.fbx, *.zip, or * (Any file)">
+                <div class="preset-row">
+                    <span class="preset-chip" onclick="fillFile('*')">* (Any File)</span>
+                    <span class="preset-chip" onclick="fillFile('*.fbx')">*.fbx</span>
+                    <span class="preset-chip" onclick="fillFile('*.zip')">*.zip</span>
+                    <span class="preset-chip" onclick="fillFile('*.blend')">*.blend</span>
+                </div>
             </div>
             <div class="form-row">
                 <div class="form-group">
                     <label class="form-label">Upload Allowance</label>
                     <select id="passAllowedUses" class="form-input">
-                        <option value="1">1 Upload Only (Single-Use)</option>
+                        <option value="1">1 Upload Only (Single-Use Burn)</option>
                         <option value="2">2 Uploads</option>
                         <option value="5">5 Uploads</option>
                         <option value="999">Unlimited during window</option>
@@ -637,20 +995,37 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn-secondary" onclick="closePassModal()">Cancel</button>
-                <button class="btn-success" onclick="submitGrantPass()">Grant Pass Now</button>
+                <button class="btn btn-export" onclick="closePassModal()">Cancel</button>
+                <button class="btn btn-grant-pass" onclick="submitGrantPass()">Grant Pass Now</button>
             </div>
         </div>
     </div>
+
+    <!-- Toast Notifications Container -->
+    <div id="toastContainer" class="toast-container"></div>
 
     <script>
         let allIncidents = [];
         let allExemptions = [];
         let highestKnownId = 0;
+        let currentFilter = 'ALL';
+
+        function showToast(message, icon = '🛡️') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            toast.className = 'toast';
+            toast.innerHTML = `<span>${icon}</span> <span>${escapeHtml(message)}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(10px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
 
         async function fetchDashboardData() {
             try {
-                // Parallel fetch incidents, stats, and active passes
                 const [incidentsRes, statsRes, exemptionsRes] = await Promise.all([
                     fetch('/api/events'),
                     fetch('/api/stats'),
@@ -706,23 +1081,48 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 const timeStr = `${minLeft}m ${sLeft}s`;
 
                 html += `
-                    <div class="pass-item">
-                        <div class="pass-details">
-                            <span class="pass-target">💻 ${escapeHtml(p.hostname)} &bull; ${escapeHtml(p.target_file)}</span>
-                            <span class="pass-meta">Uses: <strong>${p.uses_remaining}/${p.allowed_uses}</strong> &bull; Time Left: <strong>${timeStr}</strong></span>
+                    <div class="pass-chip">
+                        <div class="pass-chip-left">
+                            <div class="pass-chip-title">💻 ${escapeHtml(p.hostname)} &bull; <span style="color: var(--accent-green);">${escapeHtml(p.target_file)}</span></div>
+                            <div class="pass-chip-meta">
+                                <span>Uses: <strong>${p.uses_remaining}/${p.allowed_uses}</strong></span>
+                                <span>&bull;</span>
+                                <span>Expires in: <strong class="pass-badge-time">⏱️ ${timeStr}</strong></span>
+                            </div>
                         </div>
-                        <button onclick="revokePass(${p.id})" class="btn-danger" style="padding: 4px 8px; font-size: 11px;">Revoke</button>
+                        <button onclick="revokePass(${p.id})" class="btn btn-clear" style="padding: 4px 10px; font-size: 11px;">Revoke</button>
                     </div>
                 `;
             });
             grid.innerHTML = html;
         }
 
+        function setFilter(filterType) {
+            currentFilter = filterType;
+            document.querySelectorAll('.filter-chip').forEach(el => el.classList.remove('active'));
+            if (filterType === 'ALL') document.getElementById('filterAll').classList.add('active');
+            if (filterType === 'BLOCKED') document.getElementById('filterBlocked').classList.add('active');
+            if (filterType === 'PERMITTED') document.getElementById('filterPermitted').classList.add('active');
+            renderIncidents(false);
+        }
+
         function renderIncidents(highlightTop) {
             const tbody = document.getElementById("incidentTableBody");
             const filterText = document.getElementById("searchInput").value.toLowerCase().trim();
 
+            const totalCount = allIncidents.length;
+            const blockedCount = allIncidents.filter(i => !(i.action_taken || '').toUpperCase().includes('PERMITTED')).length;
+            const permittedCount = allIncidents.filter(i => (i.action_taken || '').toUpperCase().includes('PERMITTED')).length;
+
+            document.getElementById('countAll').innerText = totalCount;
+            document.getElementById('countBlocked').innerText = blockedCount;
+            document.getElementById('countPermitted').innerText = permittedCount;
+
             const filtered = allIncidents.filter(item => {
+                const isPermitted = (item.action_taken || '').toUpperCase().includes('PERMITTED');
+                if (currentFilter === 'BLOCKED' && isPermitted) return false;
+                if (currentFilter === 'PERMITTED' && !isPermitted) return false;
+
                 if (!filterText) return true;
                 return (
                     (item.hostname && item.hostname.toLowerCase().includes(filterText)) ||
@@ -737,11 +1137,11 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             if (filtered.length === 0) {
                 tbody.innerHTML = `
                     <tr>
-                        <td colspan="7">
+                        <td colspan="8">
                             <div class="empty-state">
                                 <div class="empty-icon">🛡️</div>
-                                <h3>${allIncidents.length === 0 ? "No security violations recorded yet." : "No matching incidents found."}</h3>
-                                <p style="font-size: 13px; margin-top: 4px;">Ready and listening for endpoint reports.</p>
+                                <h3>${allIncidents.length === 0 ? "No security violations intercepted yet." : "No matching incidents found."}</h3>
+                                <p style="font-size: 13px; margin-top: 4px;">Listening on active Telegram file transfers.</p>
                             </div>
                         </td>
                     </tr>
@@ -754,40 +1154,49 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 const isFlash = highlightTop && index === 0;
                 const isPermitted = (item.action_taken || "").toUpperCase().includes("PERMITTED");
                 const badgeHtml = isPermitted 
-                    ? `<span class="badge badge-green">PERMITTED</span>`
-                    : `<span class="badge badge-red">BLOCKED</span>`;
+                    ? `<span class="status-badge status-permitted">✅ PERMITTED</span>`
+                    : `<span class="status-badge status-blocked">🛑 BLOCKED</span>`;
 
-                const allowBtn = isPermitted 
-                    ? '' 
-                    : `<button onclick="quickAllow('${escapeHtml(item.hostname)}', '${escapeHtml(item.file_name)}')" class="btn-mini-allow" title="Grant 1-time upload pass for this file">Allow 1-Time</button>`;
+                const actionBtnHtml = isPermitted 
+                    ? `<span style="font-size: 11px; font-weight: 700; color: var(--accent-green);">✔️ Pass Burned</span>`
+                    : `<button onclick="quickAllow('${escapeHtml(item.hostname)}', '${escapeHtml(item.file_name)}')" class="btn-quick-allow" title="Grant 1-time upload pass for this file">🎟️ Allow 1-Time</button>`;
+
+                // Format Threat / Security Reason with Icon
+                let reasonHtml = escapeHtml(item.reason || 'DLP Policy Breach');
+                if (reasonHtml.toLowerCase().includes('magic') || reasonHtml.toLowerCase().includes('signature')) {
+                    reasonHtml = `<span>🧬 ${reasonHtml}</span>`;
+                } else if (reasonHtml.toLowerCase().includes('extension')) {
+                    reasonHtml = `<span>⚠️ ${reasonHtml}</span>`;
+                }
 
                 html += `
                     <tr class="${isFlash ? 'new-row-flash' : ''}">
+                        <td>${badgeHtml}</td>
+                        <td style="color: var(--text-secondary); font-family: ui-monospace, monospace; font-size: 12px;">${escapeHtml(item.timestamp)}</td>
                         <td>
-                            <div style="display: flex; align-items: center;">
-                                ${badgeHtml}
-                                ${allowBtn}
-                            </div>
-                        </td>
-                        <td style="color: var(--text-main); font-family: ui-monospace, monospace;">${escapeHtml(item.timestamp)}</td>
-                        <td>
-                            <div class="host-user">
-                                <span class="host-name">💻 ${escapeHtml(item.hostname || 'Unknown')}</span>
-                                <span class="user-name">👤 ${escapeHtml(item.username || 'Unknown')}</span>
+                            <div class="host-user-box">
+                                <span class="host-title">💻 ${escapeHtml(item.hostname || 'Unknown')}</span>
+                                <span class="user-title">👤 ${escapeHtml(item.username || 'Unknown')}</span>
                             </div>
                         </td>
                         <td>
-                            <span class="code-pill">${escapeHtml(item.process)}</span>
-                            ${item.pid ? `<span style="font-size: 11px; color: var(--text-muted); margin-left: 4px;">#${item.pid}</span>` : ''}
-                        </td>
-                        <td>
-                            <div class="file-info">
-                                <span class="file-name" style="${isPermitted ? 'color: var(--accent-green);' : ''}">📦 ${escapeHtml(item.file_name || 'N/A')}</span>
-                                <span class="file-path" title="${escapeHtml(item.file_path)}">${escapeHtml(item.file_path)}</span>
+                            <div class="process-pill">
+                                <span>${escapeHtml(item.process)}</span>
+                                ${item.pid ? `<span class="pid-tag">#${item.pid}</span>` : ''}
                             </div>
                         </td>
-                        <td><span class="badge badge-gray">${escapeHtml(item.file_size_str || 'N/A')}</span></td>
-                        <td style="color: var(--text-muted); font-size: 12px;">${escapeHtml(item.reason || 'DLP Policy Breach')}</td>
+                        <td>
+                            <div class="file-cell">
+                                <span class="file-title ${isPermitted ? 'permitted' : ''}">📦 ${escapeHtml(item.file_name || 'N/A')}</span>
+                                <div class="path-row">
+                                    <span class="path-text" title="${escapeHtml(item.file_path)}">${escapeHtml(item.file_path)}</span>
+                                    <button class="btn-copy-path" onclick="copyToClipboard('${escapeHtml(item.file_path)}')" title="Copy full path">📋</button>
+                                </div>
+                            </div>
+                        </td>
+                        <td><span class="size-badge">${escapeHtml(item.file_size_str || 'N/A')}</span></td>
+                        <td><div class="reason-tag">${reasonHtml}</div></td>
+                        <td style="text-align: center;">${actionBtnHtml}</td>
                     </tr>
                 `;
             });
@@ -796,6 +1205,15 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
 
         function filterIncidents() {
             renderIncidents(false);
+        }
+
+        function copyToClipboard(text) {
+            if (!text) return;
+            navigator.clipboard.writeText(text).then(() => {
+                showToast("File path copied to clipboard!", "📋");
+            }).catch(() => {
+                showToast("Failed to copy path.", "❌");
+            });
         }
 
         function escapeHtml(text) {
@@ -808,13 +1226,21 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 .replace(/'/g, "&#039;");
         }
 
-        // Modal Controls
+        // Modal Controls & Presets
         function openPassModal() {
             document.getElementById('passModal').style.display = 'flex';
         }
 
         function closePassModal() {
             document.getElementById('passModal').style.display = 'none';
+        }
+
+        function fillHost(val) {
+            document.getElementById('passHostname').value = val;
+        }
+
+        function fillFile(val) {
+            document.getElementById('passTargetFile').value = val;
         }
 
         function quickAllow(hostname, fileName) {
@@ -840,32 +1266,36 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                         target_file: file,
                         allowed_uses: uses,
                         duration_minutes: duration,
-                        created_by: "Admin Dashboard"
+                        created_by: "Admin SOC"
                     })
                 });
 
                 if (res.ok) {
                     closePassModal();
+                    showToast(`Temporary Pass Granted for ${host} (${file})`, '🎟️');
                     fetchDashboardData();
                 } else {
-                    alert("Error granting upload pass.");
+                    showToast("Error granting upload pass.", "❌");
                 }
             } catch (err) {
-                alert("Network error: " + err);
+                showToast("Network error: " + err, "❌");
             }
         }
 
         async function revokePass(passId) {
             if (!confirm("Revoke this upload pass immediately? Workstation will return to strict block.")) return;
             try {
-                await fetch('/api/exemptions/revoke', {
+                const res = await fetch('/api/exemptions/revoke', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ id: passId })
                 });
-                fetchDashboardData();
+                if (res.ok) {
+                    showToast(`Pass #${passId} Revoked.`, '🚫');
+                    fetchDashboardData();
+                }
             } catch (err) {
-                alert("Error revoking pass: " + err);
+                showToast("Error revoking pass: " + err, "❌");
             }
         }
 
@@ -890,10 +1320,11 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 });
 
                 if (res.ok) {
+                    showToast("Simulated 3D leak intercepted!", "🧪");
                     fetchDashboardData();
                 }
             } catch (e) {
-                alert("Failed to send test simulation: " + e);
+                showToast("Failed to simulate leak: " + e, "❌");
             }
         }
 
@@ -902,17 +1333,19 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             try {
                 await fetch('/api/clear', { method: 'POST' });
                 highestKnownId = 0;
+                showToast("All incident logs cleared.", "🗑️");
                 fetchDashboardData();
             } catch (e) {
-                alert("Error clearing logs: " + e);
+                showToast("Error clearing logs: " + e, "❌");
             }
         }
 
         function exportCSV() {
+            showToast("Generating CSV report...", "📊");
             window.location.href = '/api/export';
         }
 
-        // Day / Night Theme Management
+        // Theme Management
         function applyTheme(theme) {
             document.documentElement.setAttribute('data-theme', theme);
             try { localStorage.setItem('dlp_theme', theme); } catch(e) {}
@@ -923,7 +1356,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 if (label) label.innerText = 'Night Mode';
             } else {
                 if (icon) icon.innerText = '☀️';
-                if (label) label.innerText = 'Day Mode';
+                if (label) label.innerText = 'Light Mode';
             }
         }
 
@@ -934,8 +1367,8 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         }
 
         (function() {
-            let saved = 'dark';
-            try { saved = localStorage.getItem('dlp_theme') || 'dark'; } catch(e) {}
+            let saved = 'light'; // Default to light or saved preference
+            try { saved = localStorage.getItem('dlp_theme') || 'light'; } catch(e) {}
             applyTheme(saved);
         })();
 
@@ -944,8 +1377,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         setInterval(fetchDashboardData, 2500);
     </script>
 </body>
-</html>
-"""
+</html>"""
 
 
 class DLPRequestHandler(BaseHTTPRequestHandler):
