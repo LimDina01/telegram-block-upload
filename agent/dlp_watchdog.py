@@ -345,6 +345,9 @@ class DLPWatchdog:
         # In-Memory Active Exemptions (Dynamic JIT Passes from Server)
         self.active_exemptions = []
         self.exemptions_lock = threading.Lock()
+        # In-Flight Authorized Upload Sessions: set of (pid, norm_path_lower)
+        # Keeps large uploads alive uninterrupted even if transmission exceeds the initial time window
+        self.active_in_flight_uploads = set()
         self.policy_sync_thread = threading.Thread(target=self._policy_sync_worker, daemon=True)
         self.policy_sync_thread.start()
 
@@ -379,13 +382,19 @@ class DLPWatchdog:
                 pass
             time.sleep(3.0)
 
-    def is_violation(self, file_path: str) -> Optional[str]:
+    def is_violation(self, file_path: str, pid: Optional[int] = None) -> Optional[str]:
         """
         Determines whether the accessed file violates DLP policy.
         Supports both Whitelist (Default Deny) and Blacklist modes.
         """
         norm_path = os.path.normpath(file_path)
         norm_path_lower = norm_path.lower()
+
+        # 0. Check Active In-Flight Authorized Upload Sessions
+        # If this process handle was already authorized under an active pass, allow it to complete
+        # without interruption, even if uploading 2GB+ takes longer than the initial pass duration.
+        if pid is not None and (pid, norm_path_lower) in self.active_in_flight_uploads:
+            return None
 
         # 1. Ignore Windows OS, Program Files, Packages, System Apps, & Fonts
         if norm_path_lower.startswith("c:\\windows") or "\\windows\\" in norm_path_lower:
@@ -428,6 +437,10 @@ class DLPWatchdog:
                         # Consume one use immediately in memory
                         ex["uses_remaining"] -= 1
                         pass_id = ex.get("id")
+
+                        # Register active in-flight session so long uploads are not killed mid-transfer
+                        if pid is not None:
+                            self.active_in_flight_uploads.add((pid, norm_path_lower))
 
                         # Enqueue audit record that this pass was used
                         if self.reporter:
@@ -562,12 +575,15 @@ class DLPWatchdog:
 
     def scan_cycle(self):
         """Scans all running instances of target processes and their open handles."""
+        current_open_handles = set()
+
         for proc in psutil.process_iter(['pid', 'name']):
             try:
                 pname = proc.info['name']
                 if not pname or pname.lower() not in self.target_processes:
                     continue
 
+                pid = proc.pid
                 # Query open file handles for this target process
                 try:
                     open_files = proc.open_files()
@@ -575,7 +591,10 @@ class DLPWatchdog:
                     continue
 
                 for f in open_files:
-                    violation_reason = self.is_violation(f.path)
+                    norm_p = os.path.normpath(f.path).lower()
+                    current_open_handles.add((pid, norm_p))
+
+                    violation_reason = self.is_violation(f.path, pid=pid)
                     if violation_reason:
                         self.handle_violation(proc, f.path, violation_reason)
                         # Process was handled/killed, move to next process
@@ -586,6 +605,10 @@ class DLPWatchdog:
             except Exception as e:
                 # Catch unexpected per-process exceptions so watcher doesn't crash
                 continue
+
+        # Clean up completed uploads whose file handles have now been closed
+        if self.active_in_flight_uploads:
+            self.active_in_flight_uploads.intersection_update(current_open_handles)
 
     def run(self):
         print("=" * 65)

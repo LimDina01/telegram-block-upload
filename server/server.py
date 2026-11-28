@@ -954,7 +954,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 <div class="modal-close" onclick="closePassModal()">&times;</div>
             </div>
             <p class="modal-desc">
-                Authorizes a workstation to legitimately upload restricted 3D assets. The pass is enforced in-memory and automatically burns upon single-use or expiration.
+                Authorizes a workstation to legitimately upload restricted 3D assets. The pass is enforced in-memory and automatically burns upon use. The time window is the allowance to initiate the upload; once transmitting, in-flight transfers complete uninterrupted even if uploading takes longer than this window.
             </p>
             <div class="form-group">
                 <label class="form-label">Target Workstation (Hostname)</label>
@@ -985,7 +985,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Time Window Duration</label>
+                    <label class="form-label">Time Window (Allowance to Start)</label>
                     <select id="passDuration" class="form-input">
                         <option value="15">15 Minutes</option>
                         <option value="30">30 Minutes</option>

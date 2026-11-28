@@ -114,15 +114,29 @@ def test_dlp_detection():
     }]
 
     # First attempt: Pass is active -> Must be ALLOWED!
-    reason1 = watchdog.is_violation(special_fbx)
+    mock_pid = 9999
+    reason1 = watchdog.is_violation(special_fbx, pid=mock_pid)
     assert reason1 is None, f"Expected upload to be permitted via active pass, but got: {reason1}"
     print(" -> PASSED: Active pass permitted upload (reason is None)!")
     assert watchdog.active_exemptions[0]["uses_remaining"] == 0, "Expected uses_remaining to be 0 after consumption!"
 
-    # Second attempt: Pass was consumed (uses = 0) -> Must be BLOCKED!
-    reason2 = watchdog.is_violation(special_fbx)
-    assert reason2 is not None and ".fbx" in reason2, f"Expected second upload to be blocked after pass consumed, got: {reason2}"
-    print(f" -> PASSED: Pass consumed! Second upload attempt blocked: {reason2}")
+    print("[TEST 10] Testing IN-FLIGHT LONG UPLOAD (Transmission exceeds time limit)...")
+    # Simulate time passing beyond the 15-minute window while the file is still transmitting!
+    watchdog.active_exemptions[0]["expires_at"] = time.time() - 100  # Expired in past!
+    
+    # Same process still holds the handle open during network transmission
+    reason_in_flight = watchdog.is_violation(special_fbx, pid=mock_pid)
+    assert reason_in_flight is None, "Expected in-flight upload to NOT be interrupted even if time expired!"
+    print(" -> PASSED: In-flight upload maintained uninterrupted past expiration window!")
+
+    # Simulate Telegram closing the handle upon upload completion
+    norm_p = os.path.normpath(special_fbx).lower()
+    watchdog.active_in_flight_uploads.discard((mock_pid, norm_p))
+
+    # Second attempt (new handle / second upload attempt): Must be BLOCKED!
+    reason2 = watchdog.is_violation(special_fbx, pid=mock_pid)
+    assert reason2 is not None and ".fbx" in reason2, f"Expected second upload to be blocked, got: {reason2}"
+    print(f" -> PASSED: Handle closed & pass consumed! Second upload attempt blocked: {reason2}")
 
     print("\n[SUCCESS] All DLP detection tests passed perfectly!\n")
 
