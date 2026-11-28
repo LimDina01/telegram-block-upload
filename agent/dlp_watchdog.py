@@ -61,7 +61,7 @@ DEFAULT_CONFIG = {
     "relaunch_delay_seconds": 1.5,
     "poll_interval_ms": 50,
     "log_file": "dlp_violations.log",
-    "webhook_url": "http://172.16.230.17:5000/api/report"
+    "webhook_url": "http://172.16.230.41:5000/api/report"
 }
 
 # Locate directory (works both in Python script and compiled PyInstaller .exe)
