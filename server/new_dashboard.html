@@ -206,22 +206,57 @@
         .passes-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
         .passes-title-group { display: flex; align-items: center; gap: 10px; }
         .passes-title { font-size: 14px; font-weight: 700; color: var(--accent-green); }
-        .passes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+        .passes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
         
         .pass-chip {
             background: var(--bg-body);
             border: 1px solid var(--border-color);
-            border-radius: 10px;
-            padding: 12px 14px;
-            display: flex; justify-content: space-between; align-items: center;
+            border-radius: 12px;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 10px;
             box-shadow: var(--shadow-sm);
+            transition: border-color 0.15s ease;
         }
-        .pass-chip-left { display: flex; flex-direction: column; gap: 3px; }
-        .pass-chip-title { font-size: 13px; font-weight: 700; color: var(--text-main); display: flex; align-items: center; gap: 6px; }
-        .pass-chip-meta { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 8px; }
+        .pass-chip:hover { border-color: var(--accent-green-border); }
+        .pass-chip-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .pass-chip-host {
+            font-size: 13px; font-weight: 700; color: var(--text-main);
+            display: flex; align-items: center; gap: 6px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .pass-chip-file {
+            font-size: 12px; font-weight: 700; color: var(--accent-green);
+            display: flex; align-items: center; gap: 6px;
+            word-break: break-all;
+        }
+        .pass-chip-footer {
+            display: flex; justify-content: space-between; align-items: center;
+            padding-top: 10px; border-top: 1px solid var(--border-color);
+            gap: 8px;
+        }
+        .pass-chip-meta { font-size: 11px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
         .pass-badge-time {
             font-weight: 700; color: var(--accent-green);
-            background: var(--accent-green-bg); padding: 1px 6px; border-radius: 4px;
+            background: var(--accent-green-bg); padding: 2px 7px; border-radius: 5px;
+            white-space: nowrap;
+        }
+        .btn-revoke-pass {
+            background: var(--accent-red-bg);
+            color: var(--accent-red);
+            border: 1px solid var(--accent-red-border);
+            padding: 5px 11px; border-radius: 7px;
+            font-size: 11px; font-weight: 700;
+            cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+            white-space: nowrap; flex-shrink: 0;
+            transition: all 0.15s ease;
+        }
+        .btn-revoke-pass:hover {
+            background: var(--accent-red);
+            color: #ffffff;
+            box-shadow: 0 2px 8px rgba(244, 63, 94, 0.35);
         }
 
         /* Toolbar & Controls */
@@ -1047,15 +1082,17 @@
 
                 html += `
                     <div class="pass-chip">
-                        <div class="pass-chip-left">
-                            <div class="pass-chip-title">💻 ${escapeHtml(p.hostname)} &bull; <span style="color: var(--accent-green);">${escapeHtml(p.target_file)}</span></div>
+                        <div class="pass-chip-body">
+                            <div class="pass-chip-host" title="${escapeHtml(p.hostname)}">💻 ${escapeHtml(p.hostname)}</div>
+                            <div class="pass-chip-file" title="${escapeHtml(p.target_file)}">📦 ${escapeHtml(p.target_file)}</div>
+                        </div>
+                        <div class="pass-chip-footer">
                             <div class="pass-chip-meta">
                                 <span>Uses: <strong>${p.uses_remaining}/${p.allowed_uses}</strong></span>
-                                <span>&bull;</span>
-                                <span>Expires in: <strong class="pass-badge-time">⏱️ ${timeStr}</strong></span>
+                                <span class="pass-badge-time">⏱️ ${timeStr}</span>
                             </div>
+                            <button onclick="revokePass(${p.id})" class="btn-revoke-pass" title="Revoke this pass immediately">🚫 Revoke</button>
                         </div>
-                        <button onclick="revokePass(${p.id})" class="btn btn-clear" style="padding: 4px 10px; font-size: 11px;">Revoke</button>
                     </div>
                 `;
             });
