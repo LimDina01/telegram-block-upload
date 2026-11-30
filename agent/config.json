@@ -2,7 +2,11 @@
   "mode": "whitelist",
   "target_processes": [
     "Telegram.exe",
-    "TelegramInternal.exe"
+    "TelegramInternal.exe",
+    "WhatsApp.Root.exe",
+    "WhatsApp.exe",
+    "Weixin.exe",
+    "WeChat.exe"
   ],
   "allowed_extensions": [
     ".png",
