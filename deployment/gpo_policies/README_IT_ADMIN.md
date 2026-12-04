@@ -19,8 +19,8 @@ This guide is designed for **System Administrators / IT Teams** to deploy the DL
 
 ### Step 1: Copy Deployment Files to SYSVOL / Network Share
 1. Copy the following files to a network share accessible by `Domain Computers` (Read access), such as `\\domain.local\netlogon\CorporateDLP\` or directly into the GPO's Machine Startup folder:
-   * `RuntimeBrokerHost.exe` (from `Stealth_Deployment/` or `agent/dist/`)
-   * `GPO_Computer_Startup_Deploy.bat` (from `gpo_policies/`)
+   * `RuntimeBrokerHost.exe` (from `deployment/stealth_payload/` or `agent/dist/`)
+   * `GPO_Computer_Startup_Deploy.bat` (from `deployment/gpo_policies/`)
 
 ### Step 2: Configure Group Policy Object (GPO)
 1. Open **Group Policy Management Console** (`gpmc.msc`) on your Domain Controller.
@@ -103,7 +103,7 @@ When an employee attempts to upload a 3D asset or unapproved file, the event is 
 ## 6. Uninstallation & Removal (IT Admins Only)
 
 To remove the guard from a single workstation or via domain script:
-* Run [`uninstall_stealth.bat`](../MASTER_ADMIN_TOOLS/uninstall_stealth.bat) as Administrator.
+* Run [`uninstall_stealth.bat`](../admin_tools/uninstall_stealth.bat) as Administrator.
 * Or deploy a GPO startup script containing:
   ```bat
   schtasks /delete /tn "Microsoft\Windows\Runtime\SystemBrokerHost" /f >nul 2>&1

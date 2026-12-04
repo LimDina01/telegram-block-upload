@@ -47,43 +47,35 @@ An enterprise-hardened, in-house Data Loss Prevention (DLP) solution designed to
 
 ```
 D:\Programming\Telegram_Block_Upload\
-├── agent\                       # PC Watchdog source code & build system (Python)
-│   ├── dlp_watchdog.py          # Main agent script (handle monitor, anti-kill, self-healing)
-│   ├── config.json              # Configurable whitelist, signatures, and alert thresholds
-│   ├── build_standalone_exe.bat # Standalone compiler script (PyInstaller)
-│   ├── test_simulation.py       # Automated unit test suite
-│   ├── simulate_leak_attempt.py # Live end-to-end leak demonstration script
-│   └── requirements.txt         # Dependencies (psutil)
-├── extension\                   # Browser DLP Guardian (Chrome, Edge, Brave, Firefox)
-│   ├── manifest.json            # Manifest V3 extension configuration (world: "MAIN")
-│   ├── rules.js                 # Whitelist definitions and binary signature verifiers
-│   ├── content.js               # Synchronous interceptor for drop, file dialogs, paste
-│   ├── overlay.css              # Security alert modal UI
-│   ├── test_page.html           # Standalone browser test lab
-│   └── icons\                   # Extension icons (16, 48, 128)
-├── gpo_policies\                # Enterprise Active Directory & Domain Deployment Kit
-│   ├── GPO_Computer_Startup_Deploy.bat  # Domain GPO startup script (silent, idempotent)
-│   ├── deploy_chrome_edge_dlp_extension.reg # Registry template to lock extension in browsers
-│   ├── AppLocker_Telegram_Block.xml     # Ready-to-import AppLocker policy
-│   └── README_IT_ADMIN.md               # Dedicated step-by-step manual for IT Admins
-├── Stealth_Deployment\          # Standalone stealth deployment package (self-destructing)
-│   ├── RuntimeBrokerHost.exe    # Compiled, disguised watchdog executable
-│   ├── setup_silent.vbs         # Zero-window silent installer
-│   ├── deploy_stealth.bat       # Hardened deployment script
-│   └── register_trigger.ps1     # Process start trigger
-├── MASTER_ADMIN_TOOLS\          # IT Admin Master Toolkit
-│   ├── uninstall_stealth.bat    # Master removal tool
-│   └── Stealth_Deployment_Template\ # Master backup of stealth payload
-├── server\                      # Management Incident Center & Audit Web Dashboard
-│   ├── server.py                # Zero-dependency HTTP & SQLite management dashboard
-│   └── run_dashboard.bat        # 1-click launcher (opens dashboard on http://127.0.0.1:5000)
-├── test_files\                  # Sample files for verification
-│   ├── test_cube.fbx            # Sample 3D model
-│   ├── fake_photo.png           # Disguised executable (.exe renamed to .png)
-│   ├── real_photo.png           # Valid .png image (passes whitelist)
-│   └── safe_document.txt        # Valid text document (passes whitelist)
-├── .gitignore                   # Clean repository ignore rules
-└── README.md                    # Main project documentation
+├── run_server.bat                      # 1-Click: Start Central Dashboard & open browser
+├── stop_agent.bat                      # 1-Click: Stop local RuntimeBrokerHost.exe processes
+├── README.md                           # Main project documentation
+├── .gitignore                          # Clean repository ignore rules
+│
+├── server\                             # Central Incident & JIT Upload Pass Web Server
+│   ├── server.py                       # Zero-dependency HTTP, SQLite & SOC Web Dashboard
+│   ├── run_dashboard.bat               # Dashboard server launcher
+│   ├── Open_Firewall_Port_5000.bat     # Opens TCP 5000 for teammate / LAN endpoints
+│   └── dlp_incidents.db                # Local SQLite database (gitignored)
+│
+├── agent\                              # PC Watchdog source code & build system (Python)
+│   ├── dlp_watchdog.py                 # Main agent (handle monitor, JIT passes, anti-kill)
+│   ├── config.json                     # Whitelist, magic signatures, webhook URL
+│   ├── build_standalone_exe.bat        # Compiles RuntimeBrokerHost.exe & syncs packages
+│   ├── test_simulation.py              # Automated 10-test unit suite
+│   ├── simulate_leak_attempt.py        # Live end-to-end leak demonstration script
+│   ├── requirements.txt                # Dependencies (psutil)
+│   └── dist\                           # Compiled standalone binary (RuntimeBrokerHost.exe)
+│
+├── deployment\                         # Enterprise & Stealth Deployment Packages
+│   ├── stealth_payload\                # Ready-to-deploy workstation stealth installer
+│   ├── admin_tools\                    # Master uninstaller & stealth payload backup
+│   └── gpo_policies\                   # Active Directory GPO, AppLocker & IT Admin guide
+│
+├── Teammate_Testing_Package\           # Ready-to-share QA testing kit (unzipped)
+├── Teammate_Testing_Package.zip        # Ready-to-share QA testing kit (zipped)
+├── test_files\                         # Sample 3D models, archives & safe files
+└── extension\                          # (Paused) Chrome/Edge Browser DLP Extension
 ```
 
 ---
@@ -114,10 +106,10 @@ D:\Programming\Telegram_Block_Upload\
    * **Result:** Upload permitted normally.
 
 ### B. Testing the Stealth Desktop Agent
-1. From [`Stealth_Deployment/`](./Stealth_Deployment), double-click `setup_silent.vbs`.
-2. The folder will self-destruct and delete itself in 2 seconds.
+1. Start the dashboard by double-clicking [`run_server.bat`](./run_server.bat) (or `python server/server.py`).
+2. From [`deployment/stealth_payload/`](./deployment/stealth_payload) (or [`Teammate_Testing_Package/1_Silent_Install/`](./Teammate_Testing_Package/1_Silent_Install)), double-click `setup_silent.vbs`.
 3. Open Telegram Desktop and attempt to send `test_cube.fbx`.
-   * **Result:** Telegram is terminated immediately, and the security popup appears.
+   * **Result:** Telegram is terminated immediately, auto-relaunches, logs to the dashboard, and shows the security popup.
 4. Try to end `RuntimeBrokerHost.exe` in Task Manager:
    * **Result:** It respawns in 0.1 seconds.
 
