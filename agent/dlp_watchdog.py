@@ -21,14 +21,30 @@ import threading
 import ctypes
 import subprocess
 import urllib.request
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Set
 import psutil
+
+try:
+    from etw_monitor import ETWFileMonitor
+except ImportError:
+    ETWFileMonitor = None
 
 # Windows API constants
 MB_OK = 0x00000000
 MB_ICONSTOP = 0x00000010
 MB_SYSTEMMODAL = 0x00001000
 MB_SERVICE_NOTIFICATION = 0x00200000
+
+# Windows Shell & OS runtime extensions ignored unless containing a disguised 3D/archive magic header
+SAFE_SYSTEM_EXTENSIONS = {
+    ".ini", ".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".ldb",
+    ".log", ".tmp", ".dll", ".exe", ".sys", ".mui", ".pak", ".bin",
+    ".dat", ".etl", ".evtx", ".lnk", ".url", ".json", ".xml", ".yaml",
+    ".yml", ".cfg", ".conf", ".lock", ".ttf", ".otf", ".woff", ".woff2",
+    ".ico", ".cur", ".svg", ".css", ".js", ".html", ".htm", ".cat",
+    ".manifest", ".winmd", ".pri", ".xbf", ".resources", ".resx", ".pyc",
+    ".cache", ".idx", ".vdf", ".pma", ".crx", ".asar", ".crc",
+}
 
 # Embedded Default Configuration (Used if no external config.json is present)
 DEFAULT_CONFIG = {
@@ -348,8 +364,22 @@ class DLPWatchdog:
         # In-Flight Authorized Upload Sessions: set of (pid, norm_path_lower)
         # Keeps large uploads alive uninterrupted even if transmission exceeds the initial time window
         self.active_in_flight_uploads = set()
+        self.watched_pid_to_root: Dict[int, int] = {}
+        self._etw_kill_lock = threading.Lock()
+        self._recent_killed_pids: Dict[int, float] = {}
+
         self.policy_sync_thread = threading.Thread(target=self._policy_sync_worker, daemon=True)
         self.policy_sync_thread.start()
+
+        # Real-Time Windows ETW Kernel-File Monitor (0ms file-open interception for fast SSD reads)
+        self.etw_monitor = None
+        if ETWFileMonitor is not None and self.action == "kill":
+            try:
+                mon = ETWFileMonitor(self._get_watched_pids, self._on_etw_file_open)
+                if mon.start():
+                    self.etw_monitor = mon
+            except Exception:
+                self.etw_monitor = None
 
     def _policy_sync_worker(self):
         """Periodically syncs active admin exemptions from Central Management Server."""
@@ -403,20 +433,13 @@ class DLPWatchdog:
             return None
         if "\\appdata\\local\\packages\\" in norm_path_lower:
             return None
+        if len(norm_path_lower) > 2 and ":" in norm_path_lower[2:]:
+            return None
 
         # 2. Ignore Telegram's own internal app binaries, databases, and UI caches
-        if "\\tdata" in norm_path_lower:
+        if "\\tdata" in norm_path_lower or "\\shadercache" in norm_path_lower:
             return None
-        if "\\shadercache" in norm_path_lower:
-            return None
-        if "\\appdata\\local\\temp\\" in norm_path_lower:
-            return None
-        if "\\appdata\\roaming\\microsoft\\" in norm_path_lower or "\\appdata\\local\\microsoft\\" in norm_path_lower:
-            return None
-
-        # Ignore Telegram's internal AppData roaming directory ONLY for internal files (e.g. app logs, config)
-        if "\\appdata\\roaming\\telegram desktop\\" in norm_path_lower or "\\appdata\\local\\telegramdesktop\\" in norm_path_lower:
-            # If someone placed a 3D model or archive here to evade, do not ignore!
+        if "\\appdata\\" in norm_path_lower or norm_path_lower.startswith("c:\\programdata\\") or "\\programdata\\microsoft\\" in norm_path_lower:
             if not any(norm_path_lower.endswith(e) for e in self.blocked_extensions):
                 return None
 
@@ -487,6 +510,14 @@ class DLPWatchdog:
                 return f"Detected 3D binary signature in extensionless file: {matched_sig}"
             return None
 
+        # 4b. Ignore Windows Shell metadata (desktop.ini, thumbs.db, .lnk, .dll, fonts, etc.)
+        # unless disguised with a 3D/archive binary magic header
+        if base_name in ("desktop.ini", "thumbs.db", "ehthumbs.db", "iconcache.db") or ext in SAFE_SYSTEM_EXTENSIONS:
+            matched_sig = check_magic_signature(file_path, self.magic_signatures)
+            if matched_sig:
+                return f"Detected 3D binary signature disguised as system file ({ext or base_name}): {matched_sig}"
+            return None
+
         # 5. Extension Policy Check
         if self.mode == "whitelist":
             if ext not in self.allowed_extensions:
@@ -513,6 +544,18 @@ class DLPWatchdog:
             username = proc.username()
         except Exception:
             username = os.environ.get("USERNAME", "N/A")
+
+        # 1. Execute kill FIRST (0ms before hashing/logging/stdout)
+        terminated_ok = False
+        kill_error = None
+        if self.action == "kill":
+            try:
+                proc.kill()
+                terminated_ok = True
+                if self.auto_relaunch and exe_path and exe_path != "N/A" and os.path.isfile(exe_path):
+                    relaunch_application(exe_path, delay=self.relaunch_delay)
+            except Exception as e:
+                kill_error = str(e)
 
         file_size = 0
         try:
@@ -542,19 +585,15 @@ class DLPWatchdog:
         log_msg = f'"event": "DLP_VIOLATION", "process": "{name}", "pid": {pid}, "user": "{username}", "file": "{file_path.replace(chr(92), "/")}", "reason": "{reason}", "action": "{self.action}"'
         self.logger.warning(log_msg)
 
+        if self.action == "kill":
+            if terminated_ok:
+                self.logger.info(f'"event": "PROCESS_TERMINATED", "pid": {pid}, "process": "{name}"')
+            elif kill_error:
+                self.logger.error(f'"event": "TERMINATION_FAILED", "pid": {pid}, "error": "{kill_error}"')
+
         # Enqueue for delivery to central management dashboard (with smart offline buffer)
         if self.reporter:
             self.reporter.enqueue(incident_info)
-
-        # Execute enforcement action
-        if self.action == "kill":
-            try:
-                proc.kill()
-                self.logger.info(f'"event": "PROCESS_TERMINATED", "pid": {pid}, "process": "{name}"')
-                if self.auto_relaunch and exe_path and exe_path != "N/A" and os.path.isfile(exe_path):
-                    relaunch_application(exe_path, delay=self.relaunch_delay)
-            except Exception as e:
-                self.logger.error(f'"event": "TERMINATION_FAILED", "pid": {pid}, "error": "{str(e)}"')
 
         # Notify user on desktop
         if self.show_popup:
@@ -573,9 +612,38 @@ class DLPWatchdog:
             )
             show_alert_popup(popup_title, popup_msg)
 
+    def _get_watched_pids(self) -> Set[int]:
+        return set(self.watched_pid_to_root.keys())
+
+    def _on_etw_file_open(self, pid: int, file_path: str):
+        """Real-time 0ms callback from Windows Kernel-File ETW when Telegram opens a file."""
+        root_pid = self.watched_pid_to_root.get(pid)
+        if not root_pid:
+            return
+        if not file_path or not os.path.isfile(file_path):
+            return
+
+        violation_reason = self.is_violation(file_path, pid=root_pid)
+        if not violation_reason:
+            return
+
+        now = time.time()
+        with self._etw_kill_lock:
+            last_kill = self._recent_killed_pids.get(root_pid, 0.0)
+            if now - last_kill < 2.0:
+                return
+            self._recent_killed_pids[root_pid] = now
+
+        try:
+            proc = psutil.Process(root_pid)
+            self.handle_violation(proc, file_path, violation_reason)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+
     def scan_cycle(self):
         """Scans all running instances of target processes and their open handles."""
         current_open_handles = set()
+        new_pid_map: Dict[int, int] = {}
 
         for proc in psutil.process_iter(['pid', 'name']):
             try:
@@ -584,6 +652,7 @@ class DLPWatchdog:
                     continue
 
                 pid = proc.pid
+                new_pid_map[pid] = pid
                 # Query open file handles for this target process
                 try:
                     open_files = proc.open_files()
@@ -607,6 +676,7 @@ class DLPWatchdog:
                 continue
 
         # Clean up completed uploads whose file handles have now been closed
+        self.watched_pid_to_root = new_pid_map
         if self.active_in_flight_uploads:
             self.active_in_flight_uploads.intersection_update(current_open_handles)
 
@@ -617,6 +687,8 @@ class DLPWatchdog:
         print(f"  Blocked 3D Formats: {len(self.blocked_extensions)} extensions")
         print(f"  Action on detection: {self.action.upper()}")
         print(f"  Poll interval: {int(self.poll_interval * 1000)}ms")
+        etw_status = "ACTIVE (0ms Kernel-File Hook)" if (self.etw_monitor and self.etw_monitor.active) else "INACTIVE (Run as Admin/SYSTEM for 0ms hook)"
+        print(f"  Real-Time ETW Hook: {etw_status}")
         print("=" * 65)
         print("Monitoring... Press Ctrl+C to stop.")
 
@@ -626,6 +698,9 @@ class DLPWatchdog:
                 time.sleep(self.poll_interval)
         except KeyboardInterrupt:
             print("\n[INFO] DLP Watchdog stopped by user.")
+        finally:
+            if self.etw_monitor:
+                self.etw_monitor.stop()
 
 
 def run_supervisor():
@@ -683,6 +758,24 @@ def watch_and_revive_supervisor(parent_pid: int):
     t.start()
 
 
+def disable_console_quickedit():
+    """Prevents accidental mouse clicks in PowerShell/CMD from pausing stdout."""
+    try:
+        if os.name != "nt":
+            return
+        kernel32 = ctypes.windll.kernel32
+        STD_INPUT_HANDLE = -10
+        h_stdin = kernel32.GetStdHandle(STD_INPUT_HANDLE)
+        mode = ctypes.c_uint32()
+        if kernel32.GetConsoleMode(h_stdin, ctypes.byref(mode)):
+            ENABLE_QUICK_EDIT_MODE = 0x0040
+            ENABLE_EXTENDED_FLAGS = 0x0080
+            new_mode = (mode.value & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS
+            kernel32.SetConsoleMode(h_stdin, new_mode)
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     # Check if launched as worker or supervisor
     is_worker = "--worker" in sys.argv
@@ -701,6 +794,8 @@ if __name__ == "__main__":
         # Run as DLP Monitoring Worker
         if parent_pid > 0:
             watch_and_revive_supervisor(parent_pid)
+        else:
+            disable_console_quickedit()
 
         cfg = load_config()
         watchdog = DLPWatchdog(cfg)
