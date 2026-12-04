@@ -11,6 +11,7 @@ Lightweight, zero-dependency, on-demand incident server.
 
 import os
 import sys
+import ssl
 import json
 import time
 import hmac
@@ -67,11 +68,13 @@ def load_auth_config() -> dict:
                 }
             },
             "ldap": {
-                "server": "ldaps://dc01.company.local:636",
-                "domain": "COMPANY",
-                "base_dn": "DC=company,DC=local",
-                "allowed_group": "CN=DLP_Admins,OU=Groups,DC=company,DC=local",
+                "server": "ldaps://192.168.11.101:636",
+                "domain": "cbvh66",
+                "base_dn": "DC=cbvh66,DC=com",
+                "allowed_group": "",
+                "allowed_users": ["dina.lim", "admin"],
                 "use_ssl": True,
+                "ignore_cert_errors": True,
             },
         }
         try:
@@ -101,12 +104,20 @@ def authenticate_ldap(username: str, password: str, ldap_cfg: dict):
     try:
         import ldap3
         use_ssl = bool(ldap_cfg.get("use_ssl", True))
-        srv = ldap3.Server(server_url, use_ssl=use_ssl, get_info=ldap3.NONE)
+        tls_cfg = ldap3.Tls(validate=ssl.CERT_NONE) if ldap_cfg.get("ignore_cert_errors", True) else None
+        srv = ldap3.Server(server_url, use_ssl=use_ssl, tls=tls_cfg, get_info=ldap3.NONE)
         bind_user = f"{domain}\\{username}" if domain and "\\" not in username and "@" not in username else username
         conn = ldap3.Connection(srv, user=bind_user, password=password, auto_bind=True)
+
+        sam = username.split("\\")[-1].split("@")[0].lower()
+        allowed_users = [u.lower() for u in ldap_cfg.get("allowed_users", [])]
         allowed_group = (ldap_cfg.get("allowed_group") or "").strip()
+
+        if allowed_users and sam not in allowed_users and not allowed_group:
+            conn.unbind()
+            return False, None
+
         if allowed_group and ldap_cfg.get("base_dn"):
-            sam = username.split("\\")[-1].split("@")[0]
             conn.search(
                 ldap_cfg["base_dn"],
                 f"(&(sAMAccountName={sam})(memberOf:1.2.840.113556.1.4.1941:={allowed_group}))",
@@ -116,7 +127,7 @@ def authenticate_ldap(username: str, password: str, ldap_cfg: dict):
                 conn.unbind()
                 return False, None
         conn.unbind()
-        return True, {"username": username, "display_name": username, "role": "LDAP Admin", "auth_mode": "ldap"}
+        return True, {"username": sam, "display_name": f"{domain}\\{sam}" if domain else sam, "role": "LDAP Admin", "auth_mode": "ldap"}
     except ImportError:
         pass
     except Exception:
