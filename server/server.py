@@ -13,16 +13,205 @@ import os
 import sys
 import json
 import time
+import hmac
+import ctypes
 import socket
+import hashlib
+import secrets
 import sqlite3
 import datetime
+import threading
 import urllib.parse
+from http import cookies
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import csv
 import io
 
 PORT = 5000
-DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dlp_incidents.db")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_FILE = os.path.join(BASE_DIR, "dlp_incidents.db")
+AUTH_CONFIG_FILE = os.path.join(BASE_DIR, "server_config.json")
+
+SESSION_LOCK = threading.Lock()
+SESSIONS = {}
+
+
+def hash_password(password: str, salt: str = None) -> str:
+    if salt is None:
+        salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000)
+    return f"pbkdf2_sha256${salt}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        algo, salt, expected_hex = stored_hash.split("$", 2)
+        if algo != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000)
+        return hmac.compare_digest(dk.hex(), expected_hex)
+    except Exception:
+        return False
+
+
+def load_auth_config() -> dict:
+    if not os.path.isfile(AUTH_CONFIG_FILE):
+        default_cfg = {
+            "auth_mode": "local",
+            "session_timeout_minutes": 480,
+            "local_users": {
+                "admin": {
+                    "password_hash": hash_password("DlpAdmin@2026!"),
+                    "display_name": "IT Security Admin",
+                    "role": "Admin",
+                }
+            },
+            "ldap": {
+                "server": "ldaps://dc01.company.local:636",
+                "domain": "COMPANY",
+                "base_dn": "DC=company,DC=local",
+                "allowed_group": "CN=DLP_Admins,OU=Groups,DC=company,DC=local",
+                "use_ssl": True,
+            },
+        }
+        try:
+            with open(AUTH_CONFIG_FILE, "w", encoding="utf-8") as f:
+                json.dump(default_cfg, f, indent=2)
+        except Exception:
+            pass
+        return default_cfg
+    try:
+        with open(AUTH_CONFIG_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"auth_mode": "local", "session_timeout_minutes": 480, "local_users": {}}
+
+
+def authenticate_ldap(username: str, password: str, ldap_cfg: dict):
+    """
+    Authenticates against Active Directory / LDAP when auth_mode == 'ldap'.
+    Supports ldap3 (if installed) or native Windows Domain LogonUserW on domain-joined servers.
+    """
+    if not username or not password:
+        return False, None
+    domain = ldap_cfg.get("domain", "")
+    server_url = ldap_cfg.get("server", "")
+
+    # 1. Try ldap3 if installed
+    try:
+        import ldap3
+        use_ssl = bool(ldap_cfg.get("use_ssl", True))
+        srv = ldap3.Server(server_url, use_ssl=use_ssl, get_info=ldap3.NONE)
+        bind_user = f"{domain}\\{username}" if domain and "\\" not in username and "@" not in username else username
+        conn = ldap3.Connection(srv, user=bind_user, password=password, auto_bind=True)
+        allowed_group = (ldap_cfg.get("allowed_group") or "").strip()
+        if allowed_group and ldap_cfg.get("base_dn"):
+            sam = username.split("\\")[-1].split("@")[0]
+            conn.search(
+                ldap_cfg["base_dn"],
+                f"(&(sAMAccountName={sam})(memberOf:1.2.840.113556.1.4.1941:={allowed_group}))",
+                attributes=["cn"],
+            )
+            if not conn.entries:
+                conn.unbind()
+                return False, None
+        conn.unbind()
+        return True, {"username": username, "display_name": username, "role": "LDAP Admin", "auth_mode": "ldap"}
+    except ImportError:
+        pass
+    except Exception:
+        return False, None
+
+    # 2. Fallback: Native Windows Domain LogonUserW (zero dependencies on Windows Server)
+    if os.name == "nt":
+        try:
+            advapi32 = ctypes.windll.advapi32
+            kernel32 = ctypes.windll.kernel32
+            token = ctypes.c_void_p()
+            LOGON32_LOGON_NETWORK = 3
+            LOGON32_PROVIDER_DEFAULT = 0
+            ok = advapi32.LogonUserW(
+                username, domain or None, password,
+                LOGON32_LOGON_NETWORK, LOGON32_PROVIDER_DEFAULT, ctypes.byref(token)
+            )
+            if ok:
+                kernel32.CloseHandle(token)
+                return True, {"username": username, "display_name": f"{domain}\\{username}" if domain else username, "role": "AD Admin", "auth_mode": "ldap"}
+        except Exception:
+            pass
+    return False, None
+
+
+def authenticate_user(username: str, password: str):
+    cfg = load_auth_config()
+    mode = cfg.get("auth_mode", "local").lower()
+    if mode == "ldap":
+        return authenticate_ldap(username, password, cfg.get("ldap", {}))
+
+    users = cfg.get("local_users", {})
+    user_rec = users.get(username)
+    if not user_rec:
+        return False, None
+    if verify_password(password, user_rec.get("password_hash", "")):
+        return True, {
+            "username": username,
+            "display_name": user_rec.get("display_name", username),
+            "role": user_rec.get("role", "Admin"),
+            "auth_mode": "local",
+        }
+    return False, None
+
+
+def create_session(user_info: dict) -> str:
+    cfg = load_auth_config()
+    ttl_sec = max(60, int(cfg.get("session_timeout_minutes", 480)) * 60)
+    token = secrets.token_hex(32)
+    with SESSION_LOCK:
+        now = time.time()
+        expired = [k for k, v in SESSIONS.items() if v["expires_at"] <= now]
+        for k in expired:
+            del SESSIONS[k]
+        SESSIONS[token] = {
+            **user_info,
+            "expires_at": now + ttl_sec,
+        }
+    return token
+
+
+def get_session(cookie_header: str):
+    if not cookie_header:
+        return None
+    try:
+        c = cookies.SimpleCookie()
+        c.load(cookie_header)
+        morsel = c.get("dlp_session")
+        if not morsel:
+            return None
+        token = morsel.value
+        with SESSION_LOCK:
+            sess = SESSIONS.get(token)
+            if not sess:
+                return None
+            if sess["expires_at"] <= time.time():
+                del SESSIONS[token]
+                return None
+            return sess
+    except Exception:
+        return None
+
+
+def delete_session(cookie_header: str):
+    if not cookie_header:
+        return
+    try:
+        c = cookies.SimpleCookie()
+        c.load(cookie_header)
+        morsel = c.get("dlp_session")
+        if morsel:
+            with SESSION_LOCK:
+                SESSIONS.pop(morsel.value, None)
+    except Exception:
+        pass
 
 
 def init_db():
@@ -998,6 +1187,10 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 </div>
             </div>
             <div class="header-actions">
+                <div class="status-pill" style="background: var(--accent-blue-bg); color: var(--accent-blue); border-color: rgba(59, 130, 246, 0.3);" id="adminUserBadge">
+                    <span>👤</span>
+                    <span id="adminUserLabel">Admin</span>
+                </div>
                 <button class="theme-switch-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle Day/Night Mode">
                     <span id="themeIcon">☀️</span>
                     <span id="themeLabel">Light Mode</span>
@@ -1006,6 +1199,10 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                     <span class="pulse-dot"></span>
                     <span>MONITOR LISTENING</span>
                 </div>
+                <button class="theme-switch-btn" onclick="logoutAdmin()" title="Sign out of Dashboard" style="color: var(--accent-red); border-color: var(--accent-red-border);">
+                    <span>🚪</span>
+                    <span>Logout</span>
+                </button>
             </div>
         </header>
 
@@ -1318,6 +1515,11 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                     fetch('/api/stats'),
                     fetch('/api/exemptions')
                 ]);
+
+                if (incidentsRes.status === 401 || statsRes.status === 401 || exemptionsRes.status === 401) {
+                    window.location.reload();
+                    return;
+                }
 
                 if (incidentsRes.ok) {
                     const incidents = await incidentsRes.json();
@@ -1706,9 +1908,212 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             applyTheme(saved);
         })();
 
+        async function logoutAdmin() {
+            try {
+                await fetch('/api/logout', { method: 'POST' });
+            } catch (e) {}
+            window.location.reload();
+        }
+
+        (async function() {
+            try {
+                const authRes = await fetch('/api/auth/status');
+                if (authRes.ok) {
+                    const authData = await authRes.json();
+                    if (authData.user && authData.user.display_name) {
+                        const lbl = document.getElementById('adminUserLabel');
+                        if (lbl) lbl.innerText = authData.user.display_name;
+                    }
+                }
+            } catch (e) {}
+        })();
+
         // Start live polling (every 2.5s)
         fetchDashboardData();
         setInterval(fetchDashboardData, 2500);
+    </script>
+</body>
+</html>"""
+
+
+HTML_LOGIN = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign In - DLP Security Operations Center</title>
+    <style>
+        :root {
+            --bg-body: #0b1120;
+            --bg-card: #151f32;
+            --border-color: #24324d;
+            --text-main: #f8fafc;
+            --text-muted: #8496b0;
+            --input-bg: #0f172a;
+            --accent-blue: #3b82f6;
+            --accent-green: #10b981;
+            --accent-red: #f43f5e;
+            --accent-red-bg: rgba(244, 63, 94, 0.12);
+            --accent-red-border: rgba(244, 63, 94, 0.35);
+            --shadow-card: 0 25px 50px -12px rgba(0, 0, 0, 0.55);
+        }
+        [data-theme="light"] {
+            --bg-body: #f1f5f9;
+            --bg-card: #ffffff;
+            --border-color: #e2e8f0;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --input-bg: #ffffff;
+            --accent-blue: #2563eb;
+            --accent-green: #059669;
+            --accent-red: #e11d48;
+            --accent-red-bg: #fff1f2;
+            --accent-red-border: #fecdd3;
+            --shadow-card: 0 20px 35px -10px rgba(0, 0, 0, 0.08);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", Arial, sans-serif; }
+        body {
+            background-color: var(--bg-body);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex; align-items: center; justify-content: center;
+            padding: 24px;
+            transition: background-color 0.2s, color 0.2s;
+        }
+        .login-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            width: 100%; max-width: 420px;
+            padding: 34px 32px;
+            box-shadow: var(--shadow-card);
+        }
+        .brand-row { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+        .shield-badge {
+            width: 48px; height: 48px; border-radius: 14px;
+            background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 26px; flex-shrink: 0;
+            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+        }
+        h1 { font-size: 19px; font-weight: 700; letter-spacing: -0.3px; }
+        .subtitle { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+        .auth-mode-pill {
+            display: inline-flex; align-items: center; gap: 6px;
+            font-size: 11px; font-weight: 700;
+            padding: 5px 11px; border-radius: 999px;
+            background: rgba(59, 130, 246, 0.12);
+            color: var(--accent-blue);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            margin-bottom: 20px;
+        }
+        .form-group { margin-bottom: 16px; }
+        label {
+            display: block; font-size: 11px; font-weight: 700;
+            text-transform: uppercase; letter-spacing: 0.5px;
+            color: var(--text-muted); margin-bottom: 7px;
+        }
+        input {
+            width: 100%; background: var(--input-bg);
+            border: 1px solid var(--border-color); color: var(--text-main);
+            padding: 11px 14px; border-radius: 10px;
+            font-size: 14px; outline: none; transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        input:focus { border-color: var(--accent-blue); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18); }
+        .btn-login {
+            width: 100%; margin-top: 6px;
+            background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+            color: #ffffff; border: none;
+            padding: 12px 16px; border-radius: 10px;
+            font-size: 14px; font-weight: 700; cursor: pointer;
+            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+            transition: filter 0.15s, transform 0.1s;
+        }
+        .btn-login:hover { filter: brightness(1.08); }
+        .btn-login:active { transform: scale(0.99); }
+        .error-box {
+            display: none; margin-bottom: 16px;
+            background: var(--accent-red-bg); color: var(--accent-red);
+            border: 1px solid var(--accent-red-border);
+            padding: 10px 12px; border-radius: 9px;
+            font-size: 12px; font-weight: 600;
+        }
+        .hint-box {
+            margin-top: 18px; padding-top: 14px;
+            border-top: 1px solid var(--border-color);
+            font-size: 11px; color: var(--text-muted); line-height: 1.5;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="login-card">
+        <div class="brand-row">
+            <div class="shield-badge">🛡️</div>
+            <div>
+                <h1>DLP Security Operations</h1>
+                <div class="subtitle">Central Policy & Incident Authority</div>
+            </div>
+        </div>
+
+        <div class="auth-mode-pill" id="authModeBadge">__AUTH_MODE_BADGE__</div>
+
+        <div class="error-box" id="errorBox">Invalid username or password.</div>
+
+        <form onsubmit="handleLogin(event)">
+            <div class="form-group">
+                <label for="username">Username</label>
+                <input type="text" id="username" autocomplete="username" placeholder="Enter admin username" required autofocus>
+            </div>
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" autocomplete="current-password" placeholder="Enter password" required>
+            </div>
+            <button type="submit" class="btn-login" id="loginBtn">🔐 Sign In to Dashboard</button>
+        </form>
+
+        <div class="hint-box" id="authHint">__AUTH_HINT__</div>
+    </div>
+
+    <script>
+        (function() {
+            let saved = 'light';
+            try { saved = localStorage.getItem('dlp_theme') || 'light'; } catch(e) {}
+            document.documentElement.setAttribute('data-theme', saved);
+        })();
+
+        async function handleLogin(e) {
+            e.preventDefault();
+            const btn = document.getElementById('loginBtn');
+            const errBox = document.getElementById('errorBox');
+            errBox.style.display = 'none';
+            btn.disabled = true;
+            btn.innerText = 'Verifying...';
+
+            const username = document.getElementById('username').value.trim();
+            const password = document.getElementById('password').value;
+
+            try {
+                const res = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                if (res.ok) {
+                    window.location.href = '/';
+                } else {
+                    const data = await res.json().catch(() => ({}));
+                    errBox.innerText = data.error || 'Invalid username or password.';
+                    errBox.style.display = 'block';
+                }
+            } catch (err) {
+                errBox.innerText = 'Network error connecting to server.';
+                errBox.style.display = 'block';
+            } finally {
+                btn.disabled = false;
+                btn.innerText = '🔐 Sign In to Dashboard';
+            }
+        }
     </script>
 </body>
 </html>"""
@@ -1719,17 +2124,66 @@ class DLPRequestHandler(BaseHTTPRequestHandler):
         # Suppress standard HTTP terminal spam
         return
 
+    def _send_json(self, code: int, payload: dict):
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(json.dumps(payload).encode("utf-8"))
+
+    def _require_auth(self):
+        sess = get_session(self.headers.get("Cookie", ""))
+        if not sess:
+            self._send_json(401, {"error": "Authentication required"})
+            return None
+        return sess
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
         if path == "/" or path == "/index.html":
+            sess = get_session(self.headers.get("Cookie", ""))
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
-            self.wfile.write(HTML_DASHBOARD.encode("utf-8"))
+            if not sess:
+                cfg = load_auth_config()
+                mode = cfg.get("auth_mode", "local").lower()
+                if mode == "ldap":
+                    badge = "🏢 Active Directory / LDAP Auth"
+                    hint = "Sign in using your corporate Active Directory domain credentials."
+                else:
+                    badge = "🔑 Local Auth Mode (LDAP-Ready)"
+                    hint = "Sample login: <strong>admin</strong> / <strong>DlpAdmin@2026!</strong> &bull; Configurable in <code>server_config.json</code>"
+                page = HTML_LOGIN.replace("__AUTH_MODE_BADGE__", badge).replace("__AUTH_HINT__", hint)
+                self.wfile.write(page.encode("utf-8"))
+            else:
+                self.wfile.write(HTML_DASHBOARD.encode("utf-8"))
+
+        elif path == "/api/auth/status":
+            sess = get_session(self.headers.get("Cookie", ""))
+            cfg = load_auth_config()
+            self._send_json(200, {
+                "authenticated": bool(sess),
+                "auth_mode": cfg.get("auth_mode", "local"),
+                "user": {
+                    "username": sess["username"],
+                    "display_name": sess["display_name"],
+                    "role": sess["role"],
+                } if sess else None,
+            })
+
+        elif path == "/api/policy":
+            # Open to endpoint workstation agents
+            query = urllib.parse.parse_qs(parsed.query)
+            host = query.get("host", ["*"])[0]
+            user = query.get("user", ["*"])[0]
+            active = get_active_exemptions(host, user)
+            self._send_json(200, {"status": "ok", "host": host, "exemptions": active})
 
         elif path == "/api/events":
+            if not self._require_auth():
+                return
             incidents = get_incidents(200)
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1737,30 +2191,18 @@ class DLPRequestHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(incidents).encode("utf-8"))
 
         elif path == "/api/stats":
-            stats = get_stats()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(json.dumps(stats).encode("utf-8"))
-
-        elif path == "/api/policy":
-            query = urllib.parse.parse_qs(parsed.query)
-            host = query.get("host", ["*"])[0]
-            user = query.get("user", ["*"])[0]
-            active = get_active_exemptions(host, user)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(json.dumps({"status": "ok", "host": host, "exemptions": active}).encode("utf-8"))
+            if not self._require_auth():
+                return
+            self._send_json(200, get_stats())
 
         elif path == "/api/exemptions":
-            exemptions = get_all_exemptions(50)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(json.dumps({"status": "ok", "exemptions": exemptions}).encode("utf-8"))
+            if not self._require_auth():
+                return
+            self._send_json(200, {"status": "ok", "exemptions": get_all_exemptions(50)})
 
         elif path == "/api/export":
+            if not self._require_auth():
+                return
             incidents = get_incidents(1000)
             output = io.StringIO()
             writer = csv.writer(output)
@@ -1792,7 +2234,37 @@ class DLPRequestHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
-        if path == "/api/report":
+        if path == "/api/login":
+            content_length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(content_length).decode("utf-8")
+            try:
+                data = json.loads(body)
+                username = (data.get("username") or "").strip()
+                password = data.get("password") or ""
+                ok, user_info = authenticate_user(username, password)
+                if not ok:
+                    self._send_json(401, {"error": "Invalid username or password."})
+                    return
+                token = create_session(user_info)
+                print(f"[🔐 ADMIN LOGIN] User '{user_info['username']}' signed in ({user_info['auth_mode']}).")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Set-Cookie", f"dlp_session={token}; HttpOnly; Path=/; SameSite=Lax")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", "user": user_info}).encode("utf-8"))
+            except Exception as e:
+                self._send_json(400, {"error": str(e)})
+
+        elif path == "/api/logout":
+            delete_session(self.headers.get("Cookie", ""))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Set-Cookie", "dlp_session=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": "logged_out"}).encode("utf-8"))
+
+        elif path == "/api/report":
+            # Open to endpoint workstation agents
             content_length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(content_length).decode("utf-8")
             try:
@@ -1804,7 +2276,6 @@ class DLPRequestHandler(BaseHTTPRequestHandler):
                 fname = data.get("file_name") or os.path.basename(data.get("file", ""))
                 event = data.get("event") or ""
                 
-                # Check if this was a consumed pass
                 if event == "EXEMPTION_PASS_CONSUMED":
                     pass_id = data.get("pass_id")
                     consume_exemption(pass_id, host, fname)
@@ -1812,57 +2283,45 @@ class DLPRequestHandler(BaseHTTPRequestHandler):
                 else:
                     print(f"[🚨 DLP ALERT RECEIVED] ID #{new_id} | Host: {host} | User: {user} | Blocked: {fname}")
 
-                self.send_response(201)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"status": "recorded", "id": new_id}).encode("utf-8"))
+                self._send_json(201, {"status": "recorded", "id": new_id})
             except Exception as e:
-                self.send_response(400)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
+                self._send_json(400, {"error": str(e)})
 
         elif path == "/api/exemptions/create":
+            sess = self._require_auth()
+            if not sess:
+                return
             content_length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(content_length).decode("utf-8")
             try:
                 data = json.loads(body)
+                data["created_by"] = sess["username"]
                 created = create_exemption(data)
-                print(f"[🎟️ UPLOAD PASS ISSUED] Pass #{created['id']} | Host: {created['hostname']} | File: {created['target_file']} | Uses: {created['allowed_uses']} | Window: {created['duration_minutes']}m")
-                self.send_response(201)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"status": "created", "exemption": created}).encode("utf-8"))
+                print(f"[🎟️ UPLOAD PASS ISSUED] Pass #{created['id']} by {sess['username']} | Host: {created['hostname']} | File: {created['target_file']} | Uses: {created['allowed_uses']} | Window: {created['duration_minutes']}m")
+                self._send_json(201, {"status": "created", "exemption": created})
             except Exception as e:
-                self.send_response(400)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
+                self._send_json(400, {"error": str(e)})
 
         elif path == "/api/exemptions/revoke":
+            sess = self._require_auth()
+            if not sess:
+                return
             content_length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(content_length).decode("utf-8")
             try:
                 data = json.loads(body)
                 pass_id = int(data.get("id", 0))
                 revoke_exemption(pass_id)
-                print(f"[🚫 UPLOAD PASS REVOKED] Pass #{pass_id} revoked by Admin.")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"status": "revoked"}).encode("utf-8"))
+                print(f"[🚫 UPLOAD PASS REVOKED] Pass #{pass_id} revoked by {sess['username']}.")
+                self._send_json(200, {"status": "revoked"})
             except Exception as e:
-                self.send_response(400)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
+                self._send_json(400, {"error": str(e)})
 
         elif path == "/api/clear":
+            if not self._require_auth():
+                return
             clear_db()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"status": "cleared"}).encode("utf-8"))
+            self._send_json(200, {"status": "cleared"})
 
         else:
             self.send_response(404)
@@ -1871,6 +2330,7 @@ class DLPRequestHandler(BaseHTTPRequestHandler):
 
 def run_server():
     init_db()
+    auth_cfg = load_auth_config()
     local_ip = get_local_ip()
 
     server_address = ("0.0.0.0", PORT)
@@ -1883,6 +2343,7 @@ def run_server():
     print(f"  [+] Localhost Loopback:    http://127.0.0.1:{PORT}")
     print(f"  [+] Office LAN Network IP: http://{local_ip}:{PORT}")
     print(f"  [+] SQLite Database:       {DB_FILE}")
+    print(f"  [+] Auth Mode:             {auth_cfg.get('auth_mode', 'local').upper()} (Config: {os.path.basename(AUTH_CONFIG_FILE)})")
     print("=" * 68)
     print("  Ready! Open http://127.0.0.1:5000 in your browser.")
     print("  To stop the server at any time, press Ctrl+C.")

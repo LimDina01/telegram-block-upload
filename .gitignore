@@ -20,6 +20,7 @@ ENV/
 *.log
 dlp_violations.log
 *.db
+server/server_config.json
 pending_dlp_events.json
 test_demo_sandbox/
 
