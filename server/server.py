@@ -173,56 +173,77 @@ def authenticate_user(username: str, password: str):
     return False, None
 
 
+def _extract_session_token(cookie_header: str) -> str:
+    if not cookie_header:
+        return ""
+    for part in cookie_header.split(";"):
+        part = part.strip()
+        if part.startswith("dlp_session="):
+            return part[len("dlp_session="):].strip().strip('"')
+    return ""
+
+
 def create_session(user_info: dict) -> str:
     cfg = load_auth_config()
     ttl_sec = max(60, int(cfg.get("session_timeout_minutes", 480)) * 60)
     token = secrets.token_hex(32)
+    now = time.time()
+    expires_at = now + ttl_sec
     with SESSION_LOCK:
-        now = time.time()
-        expired = [k for k, v in SESSIONS.items() if v["expires_at"] <= now]
-        for k in expired:
-            del SESSIONS[k]
-        SESSIONS[token] = {
-            **user_info,
-            "expires_at": now + ttl_sec,
-        }
+        SESSIONS[token] = {**user_info, "expires_at": expires_at}
+        try:
+            conn = sqlite3.connect(DB_FILE)
+            conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+            conn.execute(
+                "INSERT OR REPLACE INTO sessions (token, user_json, expires_at) VALUES (?, ?, ?)",
+                (token, json.dumps(user_info), expires_at),
+            )
+            conn.commit()
+            conn.close()
+        except Exception:
+            pass
     return token
 
 
 def get_session(cookie_header: str):
-    if not cookie_header:
+    token = _extract_session_token(cookie_header)
+    if not token:
         return None
-    try:
-        c = cookies.SimpleCookie()
-        c.load(cookie_header)
-        morsel = c.get("dlp_session")
-        if not morsel:
-            return None
-        token = morsel.value
-        with SESSION_LOCK:
-            sess = SESSIONS.get(token)
-            if not sess:
-                return None
-            if sess["expires_at"] <= time.time():
+    now = time.time()
+    with SESSION_LOCK:
+        sess = SESSIONS.get(token)
+        if sess:
+            if sess["expires_at"] <= now:
                 del SESSIONS[token]
-                return None
-            return sess
-    except Exception:
-        return None
+            else:
+                return sess
+        try:
+            conn = sqlite3.connect(DB_FILE)
+            row = conn.execute("SELECT user_json, expires_at FROM sessions WHERE token = ?", (token,)).fetchone()
+            conn.close()
+            if row and row[1] > now:
+                user_info = json.loads(row[0])
+                user_info["expires_at"] = row[1]
+                SESSIONS[token] = user_info
+                return user_info
+        except Exception:
+            pass
+    return None
 
 
 def delete_session(cookie_header: str):
-    if not cookie_header:
+    token = _extract_session_token(cookie_header)
+    if not token:
         return
-    try:
-        c = cookies.SimpleCookie()
-        c.load(cookie_header)
-        morsel = c.get("dlp_session")
-        if morsel:
-            with SESSION_LOCK:
-                SESSIONS.pop(morsel.value, None)
-    except Exception:
-        pass
+    with SESSION_LOCK:
+        SESSIONS.pop(token, None)
+        try:
+            conn = sqlite3.connect(DB_FILE)
+            conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+            conn.commit()
+            conn.close()
+        except Exception:
+            pass
 
 
 def init_db():
@@ -259,6 +280,13 @@ def init_db():
             status TEXT DEFAULT 'ACTIVE',
             created_by TEXT DEFAULT 'Admin',
             notes TEXT DEFAULT ''
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            user_json TEXT NOT NULL,
+            expires_at REAL NOT NULL
         )
     """)
     conn.commit()
@@ -2260,7 +2288,7 @@ class DLPRequestHandler(BaseHTTPRequestHandler):
                 print(f"[🔐 ADMIN LOGIN] User '{user_info['username']}' signed in ({user_info['auth_mode']}).")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Set-Cookie", f"dlp_session={token}; HttpOnly; Path=/; SameSite=Lax")
+                self.send_header("Set-Cookie", f"dlp_session={token}; HttpOnly; Path=/; Max-Age=28800; SameSite=Lax")
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "ok", "user": user_info}).encode("utf-8"))
             except Exception as e:
