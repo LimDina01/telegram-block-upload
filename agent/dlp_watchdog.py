@@ -501,6 +501,53 @@ class DLPWatchdog:
         self.active_in_flight_uploads = set()
         self.policy_sync_thread = threading.Thread(target=self._policy_sync_worker, daemon=True)
         self.policy_sync_thread.start()
+        self.identity_thread = threading.Thread(target=self._start_identity_bridge, daemon=True)
+        self.identity_thread.start()
+
+    def _get_interactive_username(self) -> str:
+        """Resolves the active interactive desktop user (e.g. DOMAIN\\user) even when running as SYSTEM."""
+        try:
+            for proc in psutil.process_iter(["name", "username"]):
+                pname = (proc.info.get("name") or "").lower()
+                if pname in ("explorer.exe", "chrome.exe", "msedge.exe", "telegram.exe"):
+                    uname = proc.info.get("username")
+                    if uname and not uname.upper().startswith("NT AUTHORITY\\"):
+                        return uname
+        except Exception:
+            pass
+        dom = os.environ.get("USERDOMAIN", "")
+        usr = os.environ.get("USERNAME", "Unknown")
+        return f"{dom}\\{usr}" if dom and usr else usr
+
+    def _start_identity_bridge(self):
+        """Exposes read-only 127.0.0.1:47291/identity so the browser extension can log the real PC/user."""
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        watchdog_ref = self
+
+        class _IdentityHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path.split("?", 1)[0] == "/identity":
+                    payload = json.dumps({
+                        "hostname": watchdog_ref.hostname,
+                        "username": watchdog_ref._get_interactive_username(),
+                    }).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.end_headers()
+                    self.wfile.write(payload)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def log_message(self, format, *args):
+                return
+
+        try:
+            srv = HTTPServer(("127.0.0.1", 47291), _IdentityHandler)
+            srv.serve_forever()
+        except Exception:
+            pass
 
     def _policy_sync_worker(self):
         """Periodically syncs active admin exemptions from Central Management Server."""

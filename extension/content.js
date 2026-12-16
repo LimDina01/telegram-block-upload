@@ -1,13 +1,121 @@
 /**
  * Corporate DLP Guardian - Deep Main-World Interceptor
- * Intercepts Telegram Web's dynamic paperclip attachment menus ("Photo or Video", "Document"),
- * detached file inputs, Drag & Drop, and Clipboard Paste.
+ * Intercepts Telegram Web & web uploads: dynamic file inputs, Drag & Drop,
+ * Clipboard Paste, FileReader/Blob reads, and fetch/XHR FormData uploads.
+ * Blocks both disallowed extensions and disguised binary payloads (magic bytes)
+ * before upload, and syncs incidents + 1-Time JIT Passes with the DLP Server.
  */
 
 (function () {
   'use strict';
 
-  console.log('[Corporate DLP] Deep Main-World DLP Guardian active.');
+  console.log('[Corporate DLP] Deep Main-World DLP Guardian v2 active.');
+
+  let activeExemptions = [];
+  let currentIdentity = { hostname: '', username: '' };
+  const verifiedCleanFiles = new WeakSet();
+  const blockedFiles = new WeakSet();
+
+  // --- Policy & Incident Bridge ---
+  window.addEventListener('message', (event) => {
+    if (event.source !== window || !event.data || event.data.source !== 'dlp-extension-bridge') {
+      return;
+    }
+    if (event.data.type === 'DLP_POLICY_UPDATE') {
+      activeExemptions = Array.isArray(event.data.exemptions) ? event.data.exemptions : [];
+      if (event.data.identity && typeof event.data.identity === 'object') {
+        currentIdentity = event.data.identity;
+      }
+    }
+  });
+
+  function requestPolicyRefresh() {
+    window.postMessage({ source: 'dlp-main-world', type: 'DLP_REQUEST_POLICY' }, '*');
+  }
+  requestPolicyRefresh();
+
+  function getEffectiveHost() {
+    return currentIdentity.hostname || window.location.hostname || 'Browser';
+  }
+
+  function getEffectiveUser() {
+    return currentIdentity.username || 'browser-user';
+  }
+
+  function findActivePass(fileName) {
+    if (!fileName || !activeExemptions.length) return null;
+    const lower = fileName.toLowerCase();
+    const myHost = (currentIdentity.hostname || '').toLowerCase();
+    const pageHost = (window.location.hostname || '').toLowerCase();
+
+    for (const ex of activeExemptions) {
+      const exHost = (ex.hostname || '*').toLowerCase();
+      const hostMatch =
+        exHost === '*' ||
+        (myHost && (exHost === myHost || myHost.includes(exHost) || exHost.includes(myHost))) ||
+        (pageHost && (exHost === pageHost || pageHost.includes(exHost)));
+      if (!hostMatch) continue;
+
+      const target = (ex.target_file || '').toLowerCase();
+      if (target === '*' || target === lower) {
+        return ex;
+      }
+    }
+    return null;
+  }
+
+  function consumePass(pass, file) {
+    if (!pass) return;
+    activeExemptions = activeExemptions.filter((ex) => ex.id !== pass.id);
+    window.postMessage(
+      {
+        source: 'dlp-main-world',
+        type: 'DLP_CONSUME_PASS',
+        payload: {
+          event: 'EXEMPTION_PASS_CONSUMED',
+          pass_id: pass.id,
+          host: getEffectiveHost(),
+          user: getEffectiveUser(),
+          process: 'Browser (' + (window.location.hostname || 'web') + ')',
+          pid: 0,
+          file_path: window.location.origin + '/' + file.name,
+          file_name: file.name,
+          file_size_bytes: file.size || 0,
+          reason: 'Uploaded using 1-Time JIT Pass #' + pass.id,
+          action_taken: 'Permitted (1-Time Pass)'
+        }
+      },
+      '*'
+    );
+  }
+
+  function reportIncident(file, reason) {
+    window.postMessage(
+      {
+        source: 'dlp-main-world',
+        type: 'DLP_REPORT_INCIDENT',
+        payload: {
+          host: getEffectiveHost(),
+          user: getEffectiveUser(),
+          process: 'Browser (' + (window.location.hostname || 'web') + ')',
+          pid: 0,
+          file_path: window.location.origin + '/' + (file ? file.name : 'unknown'),
+          file_name: file ? file.name : 'Unknown File',
+          file_size_bytes: file ? file.size || 0 : 0,
+          reason: reason,
+          action_taken: 'Blocked (Browser)'
+        }
+      },
+      '*'
+    );
+  }
+
+  // --- Alert Overlay ---
+  function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.innerText = text;
+    return div.innerHTML;
+  }
 
   function showDLPAlert(fileName, reason) {
     const existing = document.getElementById('dlp-security-overlay');
@@ -27,7 +135,7 @@
         </div>
         <div class="dlp-alert-body">
           <p class="dlp-alert-desc">
-            Your file upload has been blocked by corporate security policy. 
+            Your file upload has been blocked by corporate security policy.
             Proprietary 3D assets, archives, and unapproved file types cannot be sent.
           </p>
           <div class="dlp-alert-details">
@@ -51,7 +159,7 @@
       </div>
     `;
 
-    document.body.appendChild(overlay);
+    (document.body || document.documentElement).appendChild(overlay);
 
     const dismissBtn = overlay.querySelector('#dlp-dismiss-btn');
     if (dismissBtn) {
@@ -60,78 +168,124 @@
     }
   }
 
-  function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.innerText = text;
-    return div.innerHTML;
-  }
-
-  // Synchronous inspection helper
-  function checkViolation(file) {
+  // --- Core File Inspection (Sync + Deep Magic Bytes) ---
+  function checkExtensionSync(file) {
     if (!file) return null;
     return DLP_RULES.checkFilenamePolicy(file.name);
   }
 
-  // Deep binary check for renamed files (e.g. .fbx or .exe renamed to .png)
-  function checkDisguisedPayload(file, onViolation) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = function () {
-      const spoofViolation = DLP_RULES.inspectBinaryPayload(file.name, reader.result);
-      if (spoofViolation) {
-        onViolation(spoofViolation);
-      }
-    };
-    reader.readAsArrayBuffer(file.slice(0, 32));
-  }
-
-  /**
-   * Validates files on an input element.
-   * If a violation is found, it clears the input and cancels all events synchronously!
-   */
-  function inspectAndCleanFileInput(input, event) {
-    if (!input || !input.files || input.files.length === 0) return true;
-
-    for (let i = 0; i < input.files.length; i++) {
-      const file = input.files[i];
-      const violation = checkViolation(file);
-      if (violation) {
-        input.value = ''; // Wipe files so Telegram gets 0 files!
-        if (event) {
-          event.preventDefault();
-          event.stopPropagation();
-          event.stopImmediatePropagation();
-        }
-        showDLPAlert(file.name, violation);
-        return false;
-      }
-
-      // Check for disguised files
-      checkDisguisedPayload(file, (spoofViolation) => {
-        input.value = '';
-        showDLPAlert(file.name, spoofViolation);
-      });
+  async function verifyFileDeep(file) {
+    if (!file) return null;
+    if (blockedFiles.has(file)) {
+      return 'Previously flagged as a blocked or disguised file.';
     }
-    return true;
+    if (verifiedCleanFiles.has(file)) {
+      return null;
+    }
+
+    let violation = checkExtensionSync(file);
+    if (!violation && typeof file.slice === 'function') {
+      try {
+        const buf = await file.slice(0, 32).arrayBuffer();
+        violation = DLP_RULES.inspectBinaryPayload(file.name, buf);
+      } catch (e) {
+        // If slice/arrayBuffer fails, fall back to extension check
+      }
+    }
+
+    if (violation) {
+      const pass = findActivePass(file.name);
+      if (pass) {
+        consumePass(pass, file);
+        verifiedCleanFiles.add(file);
+        return null;
+      }
+      blockedFiles.add(file);
+      return violation;
+    }
+
+    verifiedCleanFiles.add(file);
+    return null;
   }
 
-  /**
-   * Attaches our security guardian directly to any file input element,
-   * including dynamically generated ones created in memory by Telegram.
-   */
+  async function verifyFileList(files) {
+    for (const file of files) {
+      const violation = await verifyFileDeep(file);
+      if (violation) {
+        return { file, violation };
+      }
+    }
+    return null;
+  }
+
+  function allFilesVerified(files) {
+    for (let i = 0; i < files.length; i++) {
+      if (!verifiedCleanFiles.has(files[i])) return false;
+    }
+    return files.length > 0;
+  }
+
+  // --- 1. File Input Interception (Hold until magic bytes verified) ---
+  function handleFileInputEvent(input, event) {
+    if (!input || !input.files || input.files.length === 0) return true;
+    if (event && event._dlpVerified) return true;
+    if (allFilesVerified(input.files)) return true;
+
+    const files = Array.from(input.files);
+
+    // Synchronous extension check first
+    for (const file of files) {
+      const extViolation = checkExtensionSync(file);
+      if (extViolation) {
+        const pass = findActivePass(file.name);
+        if (!pass) {
+          blockedFiles.add(file);
+          input.value = '';
+          if (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+          }
+          showDLPAlert(file.name, extViolation);
+          reportIncident(file, extViolation);
+          return false;
+        }
+      }
+    }
+
+    // Pause event synchronously while inspecting magic bytes, then re-dispatch if clean
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+    }
+
+    verifyFileList(files).then((bad) => {
+      if (bad) {
+        input.value = '';
+        showDLPAlert(bad.file.name, bad.violation);
+        reportIncident(bad.file, bad.violation);
+        return;
+      }
+      const replayEvent = new Event(event ? event.type : 'change', { bubbles: true, cancelable: true });
+      replayEvent._dlpVerified = true;
+      input.dispatchEvent(replayEvent);
+    });
+
+    return false;
+  }
+
   function attachGuardianToInput(input) {
     if (!input || input._dlpProtected) return;
     input._dlpProtected = true;
 
-    // Listen on 'change' and 'input' in the capture phase (executes BEFORE Telegram's listeners!)
     const fileHandler = function (e) {
-      inspectAndCleanFileInput(input, e);
+      handleFileInputEvent(input, e);
     };
 
     input.addEventListener('change', fileHandler, true);
     input.addEventListener('input', fileHandler, true);
 
-    // If Telegram assigns input.onchange = function() {...}, intercept that property too!
     let realOnChange = input.onchange;
     Object.defineProperty(input, 'onchange', {
       configurable: true,
@@ -141,7 +295,7 @@
       },
       set: function (fn) {
         realOnChange = function (e) {
-          if (!inspectAndCleanFileInput(input, e)) {
+          if (!handleFileInputEvent(input, e)) {
             return false;
           }
           if (typeof fn === 'function') {
@@ -152,9 +306,6 @@
     });
   }
 
-  // --- 1. Hook HTMLInputElement.prototype.click (Catches dynamic attachment menus) ---
-  // In Telegram Web, clicking "Photo or Video" or "Document" creates a detached <input>
-  // and calls input.click(). We hook click() to protect it the instant it is clicked!
   const originalClick = HTMLInputElement.prototype.click;
   HTMLInputElement.prototype.click = function () {
     if (this.type === 'file') {
@@ -163,19 +314,15 @@
     return originalClick.apply(this, arguments);
   };
 
-  // --- 2. Observe DOM mutations for any file inputs added to page ---
   function scanForFileInputs(root) {
-    if (!root) return;
-    if (root.querySelectorAll) {
-      const inputs = root.querySelectorAll('input[type="file"]');
-      inputs.forEach(attachGuardianToInput);
-    }
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('input[type="file"]').forEach(attachGuardianToInput);
   }
 
   const observer = new MutationObserver((mutations) => {
     for (const m of mutations) {
       for (const node of m.addedNodes) {
-        if (node.nodeType === 1) { // ELEMENT_NODE
+        if (node.nodeType === 1) {
           if (node.tagName === 'INPUT' && node.type === 'file') {
             attachGuardianToInput(node);
           } else {
@@ -190,58 +337,148 @@
     childList: true,
     subtree: true
   });
-
-  // Scan immediately
   scanForFileInputs(document);
 
-  // --- 3. Global Capture Phase Listeners on window & document ---
-  window.addEventListener('change', (e) => {
-    const el = (e.composedPath && e.composedPath()[0]) || e.target;
-    if (el && el.tagName === 'INPUT' && el.type === 'file') {
-      inspectAndCleanFileInput(el, e);
-    }
-  }, true);
+  window.addEventListener(
+    'change',
+    (e) => {
+      const el = (e.composedPath && e.composedPath()[0]) || e.target;
+      if (el && el.tagName === 'INPUT' && el.type === 'file') {
+        handleFileInputEvent(el, e);
+      }
+    },
+    true
+  );
 
-  // --- 4. Intercept Drag & Drop synchronously ---
-  window.addEventListener('drop', (e) => {
-    const dt = e.dataTransfer;
-    if (!dt || !dt.files || dt.files.length === 0) return;
+  // --- 2. Drag & Drop Interception (Hold & re-dispatch if clean) ---
+  window.addEventListener(
+    'drop',
+    (e) => {
+      if (e._dlpVerified) return;
+      const dt = e.dataTransfer;
+      if (!dt || !dt.files || dt.files.length === 0) return;
+      if (allFilesVerified(dt.files)) return;
 
-    for (const file of dt.files) {
-      const violation = checkViolation(file);
-      if (violation) {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        showDLPAlert(file.name, violation);
-        return false;
+      const files = Array.from(dt.files);
+      const targetEl = (e.composedPath && e.composedPath()[0]) || e.target || document.body;
+
+      // Cancel initial drop before Telegram/site reads it
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+
+      // Build a preserved DataTransfer for replay if clean
+      const replayDt = new DataTransfer();
+      for (const f of files) {
+        replayDt.items.add(f);
       }
 
-      checkDisguisedPayload(file, (spoofViolation) => {
-        showDLPAlert(file.name, spoofViolation);
+      verifyFileList(files).then((bad) => {
+        if (bad) {
+          showDLPAlert(bad.file.name, bad.violation);
+          reportIncident(bad.file, bad.violation);
+          return;
+        }
+        const replayDrop = new DragEvent('drop', {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: replayDt,
+          clientX: e.clientX,
+          clientY: e.clientY
+        });
+        replayDrop._dlpVerified = true;
+        targetEl.dispatchEvent(replayDrop);
       });
-    }
-  }, true);
+    },
+    true
+  );
 
-  // --- 5. Intercept Clipboard Paste synchronously ---
-  window.addEventListener('paste', (e) => {
-    const cd = e.clipboardData;
-    if (!cd || !cd.files || cd.files.length === 0) return;
+  // --- 3. Clipboard Paste Interception + Blocked File Guard ---
+  window.addEventListener(
+    'paste',
+    (e) => {
+      const cd = e.clipboardData;
+      if (!cd || !cd.files || cd.files.length === 0) return;
 
-    for (const file of cd.files) {
-      const violation = checkViolation(file);
-      if (violation) {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        showDLPAlert(file.name, violation);
-        return false;
+      const files = Array.from(cd.files);
+      for (const file of files) {
+        const extViolation = checkExtensionSync(file);
+        if (extViolation && !findActivePass(file.name)) {
+          blockedFiles.add(file);
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          showDLPAlert(file.name, extViolation);
+          reportIncident(file, extViolation);
+          return false;
+        }
       }
 
-      checkDisguisedPayload(file, (spoofViolation) => {
-        showDLPAlert(file.name, spoofViolation);
-      });
-    }
-  }, true);
+      // Deep magic-byte check for pasted files; flag in blockedFiles if spoofed
+      for (const file of files) {
+        verifyFileDeep(file).then((violation) => {
+          if (violation) {
+            showDLPAlert(file.name, violation);
+            reportIncident(file, violation);
+          }
+        });
+      }
+    },
+    true
+  );
 
+  // --- 4. Guard FileReader & Network Uploads (fetch / XHR) ---
+  const origReadAsArrayBuffer = FileReader.prototype.readAsArrayBuffer;
+  FileReader.prototype.readAsArrayBuffer = function (blob) {
+    if (blob && blockedFiles.has(blob)) {
+      throw new DOMException('Blocked by Corporate DLP Policy', 'NotAllowedError');
+    }
+    return origReadAsArrayBuffer.apply(this, arguments);
+  };
+
+  const origFetch = window.fetch;
+  window.fetch = async function (input, init) {
+    if (init && init.body instanceof FormData) {
+      for (const [, val] of init.body.entries()) {
+        if (val instanceof File) {
+          const violation = await verifyFileDeep(val);
+          if (violation) {
+            showDLPAlert(val.name, violation);
+            reportIncident(val, violation);
+            return Promise.reject(new Error('Corporate DLP: Upload blocked (' + violation + ')'));
+          }
+        }
+      }
+    } else if (init && init.body instanceof File) {
+      const violation = await verifyFileDeep(init.body);
+      if (violation) {
+        showDLPAlert(init.body.name, violation);
+        reportIncident(init.body, violation);
+        return Promise.reject(new Error('Corporate DLP: Upload blocked (' + violation + ')'));
+      }
+    }
+    return origFetch.apply(this, arguments);
+  };
+
+  const origXHRSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (body) {
+    if (body instanceof FormData) {
+      for (const [, val] of body.entries()) {
+        if (val instanceof File && (blockedFiles.has(val) || (checkExtensionSync(val) && !findActivePass(val.name)))) {
+          const reason = checkExtensionSync(val) || 'Blocked disguised payload';
+          showDLPAlert(val.name, reason);
+          reportIncident(val, reason);
+          this.abort();
+          return;
+        }
+      }
+    } else if (body instanceof File && blockedFiles.has(body)) {
+      const reason = 'Blocked disguised payload';
+      showDLPAlert(body.name, reason);
+      reportIncident(body, reason);
+      this.abort();
+      return;
+    }
+    return origXHRSend.apply(this, arguments);
+  };
 })();

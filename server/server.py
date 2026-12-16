@@ -450,8 +450,8 @@ def get_active_exemptions(hostname: str = "*", username: str = "*") -> list:
     for r in rows:
         h = r["hostname"].lower()
         u = r["username"].lower()
-        if h == "*" or h == host_lower or (host_lower and host_lower in h):
-            if u == "*" or u == user_lower or not user_lower:
+        if h == "*" or host_lower == "*" or h == host_lower or (host_lower and host_lower in h):
+            if u == "*" or user_lower == "*" or u == user_lower or not user_lower:
                 filtered.append(r)
     return filtered
 

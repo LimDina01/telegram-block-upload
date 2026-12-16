@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Corporate DLP Guardian - 3D File Leak Protection",
-  "version": "1.0.0",
-  "description": "Prevents unauthorized uploads of 3D models and sensitive archives across Telegram Web and all file upload sites.",
+  "version": "2.0.0",
+  "description": "Prevents unauthorized uploads of 3D models and sensitive archives across Telegram Web and all file upload sites, with Central DLP Server reporting & 1-Time JIT Pass support.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -12,9 +12,23 @@
     "storage"
   ],
   "host_permissions": [
-    "<all_urls>"
+    "<all_urls>",
+    "http://192.168.11.17/*",
+    "http://127.0.0.1/*"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_start"
+    },
     {
       "matches": [
         "<all_urls>"
