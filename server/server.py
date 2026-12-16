@@ -2308,6 +2308,19 @@ class DLPRequestHandler(BaseHTTPRequestHandler):
             body = self.rfile.read(content_length).decode("utf-8")
             try:
                 data = json.loads(body)
+
+                # Resolve client LAN IP (supports Nginx X-Forwarded-For / X-Real-IP)
+                xff = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+                client_ip = xff or self.headers.get("X-Real-IP", "").strip() or (
+                    self.client_address[0] if self.client_address else "Unknown-IP"
+                )
+                if not data.get("host") and not data.get("hostname"):
+                    data["host"] = client_ip
+                elif (data.get("host") or "").lower() == "browser":
+                    data["host"] = client_ip
+                if (data.get("user") or data.get("username") or "").lower() in ("", "browser-user"):
+                    data["user"] = f"IP: {client_ip}"
+
                 new_id = insert_incident(data)
                 
                 host = data.get("host") or data.get("hostname") or "Unknown"
