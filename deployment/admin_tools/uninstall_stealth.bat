@@ -15,11 +15,13 @@ set "TARGET_DIR=%ProgramData%\Microsoft\Crypto\SystemBroker"
 set "EXE_NAME=RuntimeBrokerHost.exe"
 
 echo [*] Removing Scheduled Tasks...
+schtasks /delete /tn "Microsoft\Windows\Runtime\SystemBrokerGuardian" /f >nul 2>&1
 schtasks /delete /tn "Microsoft\Windows\Runtime\SystemBrokerHost" /f >nul 2>&1
 schtasks /delete /tn "Microsoft\Windows\Runtime\SystemBrokerHost_User" /f >nul 2>&1
 schtasks /delete /tn "Microsoft\Windows\Runtime\SystemBrokerHost_Heartbeat" /f >nul 2>&1
 
 echo [*] Terminating Protection Processes...
+powershell -Command "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*SystemBroker*guardian.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 taskkill /F /IM "%EXE_NAME%" >nul 2>&1
 powershell -Command "Stop-Process -Name 'RuntimeBrokerHost' -Force -ErrorAction SilentlyContinue" >nul 2>&1
 

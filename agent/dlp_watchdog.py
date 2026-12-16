@@ -292,26 +292,177 @@ def protect_current_process():
         pass
 
 
+def _launch_in_active_user_session(exe_path: str) -> bool:
+    """
+    Launches a GUI application in the active interactive user's desktop session
+    (e.g. Session 1) when this watchdog is running under NT AUTHORITY\\SYSTEM (Session 0).
+    Uses WTSQueryUserToken + CreateEnvironmentBlock + CreateProcessAsUserW so the app
+    opens visibly on the user's desktop with their own USERPROFILE/APPDATA.
+    """
+    if os.name != "nt":
+        return False
+
+    import ctypes.wintypes
+
+    class STARTUPINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.wintypes.DWORD),
+            ("lpReserved", ctypes.wintypes.LPWSTR),
+            ("lpDesktop", ctypes.wintypes.LPWSTR),
+            ("lpTitle", ctypes.wintypes.LPWSTR),
+            ("dwX", ctypes.wintypes.DWORD),
+            ("dwY", ctypes.wintypes.DWORD),
+            ("dwXSize", ctypes.wintypes.DWORD),
+            ("dwYSize", ctypes.wintypes.DWORD),
+            ("dwXCountChars", ctypes.wintypes.DWORD),
+            ("dwYCountChars", ctypes.wintypes.DWORD),
+            ("dwFillAttribute", ctypes.wintypes.DWORD),
+            ("dwFlags", ctypes.wintypes.DWORD),
+            ("wShowWindow", ctypes.wintypes.WORD),
+            ("cbReserved2", ctypes.wintypes.WORD),
+            ("lpReserved2", ctypes.c_void_p),
+            ("hStdInput", ctypes.wintypes.HANDLE),
+            ("hStdOutput", ctypes.wintypes.HANDLE),
+            ("hStdError", ctypes.wintypes.HANDLE),
+        ]
+
+    class PROCESS_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("hProcess", ctypes.wintypes.HANDLE),
+            ("hThread", ctypes.wintypes.HANDLE),
+            ("dwProcessId", ctypes.wintypes.DWORD),
+            ("dwThreadId", ctypes.wintypes.DWORD),
+        ]
+
+    kernel32 = ctypes.windll.kernel32
+    wtsapi32 = ctypes.windll.wtsapi32
+    advapi32 = ctypes.windll.advapi32
+    userenv = ctypes.windll.userenv
+
+    kernel32.WTSGetActiveConsoleSessionId.argtypes = []
+    kernel32.WTSGetActiveConsoleSessionId.restype = ctypes.wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
+    kernel32.CloseHandle.restype = ctypes.wintypes.BOOL
+
+    wtsapi32.WTSQueryUserToken.argtypes = [ctypes.wintypes.DWORD, ctypes.POINTER(ctypes.wintypes.HANDLE)]
+    wtsapi32.WTSQueryUserToken.restype = ctypes.wintypes.BOOL
+
+    advapi32.DuplicateTokenEx.argtypes = [
+        ctypes.wintypes.HANDLE,
+        ctypes.wintypes.DWORD,
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.wintypes.HANDLE),
+    ]
+    advapi32.DuplicateTokenEx.restype = ctypes.wintypes.BOOL
+
+    userenv.CreateEnvironmentBlock.argtypes = [
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.wintypes.HANDLE,
+        ctypes.wintypes.BOOL,
+    ]
+    userenv.CreateEnvironmentBlock.restype = ctypes.wintypes.BOOL
+    userenv.DestroyEnvironmentBlock.argtypes = [ctypes.c_void_p]
+    userenv.DestroyEnvironmentBlock.restype = ctypes.wintypes.BOOL
+
+    advapi32.CreateProcessAsUserW.argtypes = [
+        ctypes.wintypes.HANDLE,
+        ctypes.wintypes.LPCWSTR,
+        ctypes.wintypes.LPWSTR,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.wintypes.BOOL,
+        ctypes.wintypes.DWORD,
+        ctypes.c_void_p,
+        ctypes.wintypes.LPCWSTR,
+        ctypes.POINTER(STARTUPINFOW),
+        ctypes.POINTER(PROCESS_INFORMATION),
+    ]
+    advapi32.CreateProcessAsUserW.restype = ctypes.wintypes.BOOL
+
+    user_token = ctypes.wintypes.HANDLE()
+    primary_token = ctypes.wintypes.HANDLE()
+    env_block = ctypes.c_void_p()
+    pi = PROCESS_INFORMATION()
+
+    try:
+        session_id = kernel32.WTSGetActiveConsoleSessionId()
+        if session_id == 0xFFFFFFFF:
+            return False
+
+        if not wtsapi32.WTSQueryUserToken(session_id, ctypes.byref(user_token)):
+            return False
+
+        MAXIMUM_ALLOWED = 0x02000000
+        SecurityIdentification = 2
+        TokenPrimary = 1
+        if not advapi32.DuplicateTokenEx(
+            user_token, MAXIMUM_ALLOWED, None, SecurityIdentification, TokenPrimary, ctypes.byref(primary_token)
+        ):
+            return False
+
+        userenv.CreateEnvironmentBlock(ctypes.byref(env_block), primary_token, False)
+
+        si = STARTUPINFOW()
+        si.cb = ctypes.sizeof(STARTUPINFOW)
+        si.lpDesktop = "winsta0\\default"
+
+        CREATE_UNICODE_ENVIRONMENT = 0x00000400
+        work_dir = os.path.dirname(exe_path) or None
+
+        ok = advapi32.CreateProcessAsUserW(
+            primary_token,
+            exe_path,
+            None,
+            None,
+            None,
+            False,
+            CREATE_UNICODE_ENVIRONMENT,
+            env_block if env_block.value else None,
+            work_dir,
+            ctypes.byref(si),
+            ctypes.byref(pi),
+        )
+        return bool(ok)
+    except Exception:
+        return False
+    finally:
+        if pi.hThread:
+            kernel32.CloseHandle(pi.hThread)
+        if pi.hProcess:
+            kernel32.CloseHandle(pi.hProcess)
+        if env_block.value:
+            userenv.DestroyEnvironmentBlock(env_block)
+        if primary_token.value:
+            kernel32.CloseHandle(primary_token)
+        if user_token.value:
+            kernel32.CloseHandle(user_token)
+
+
 def relaunch_application(exe_path: str, delay: float = 1.5) -> None:
     """
     Relaunches the application on the active user's desktop after a brief delay.
-    Uses explorer.exe to ensure the application opens inside the user's interactive
-    desktop session (Session 1), even when watchdog runs under elevated or SYSTEM rights.
+    When running as NT AUTHORITY\\SYSTEM (Session 0), uses CreateProcessAsUserW into
+    the active console session (Session 1) so the window appears on the user's desktop.
     """
     def _worker():
         time.sleep(delay)
         if not exe_path or not os.path.isfile(exe_path):
             return
+        # 1. Preferred when running as SYSTEM (Session 0): spawn directly into user's desktop session
+        if _launch_in_active_user_session(exe_path):
+            return
         try:
-            # 1. First attempt: Launch via explorer.exe (guarantees interactive desktop session)
+            # 2. Fallback for normal interactive user sessions: explorer.exe
             subprocess.Popen(["explorer.exe", exe_path])
         except Exception:
             try:
-                # 2. Fallback: os.startfile
+                # 3. Fallback: os.startfile
                 os.startfile(exe_path)
             except Exception:
                 try:
-                    # 3. Direct subprocess invocation
+                    # 4. Direct subprocess invocation
                     subprocess.Popen([exe_path])
                 except Exception:
                     pass
@@ -636,6 +787,9 @@ def run_supervisor():
     exe = sys.executable if getattr(sys, 'frozen', False) else [sys.executable, os.path.abspath(__file__)]
     my_pid = os.getpid()
     CREATE_NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
+    DETACHED_PROCESS = 0x00000008 if os.name == 'nt' else 0
+    CREATE_NEW_PROCESS_GROUP = 0x00000200 if os.name == 'nt' else 0
+    CREATION_FLAGS = CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
 
     while True:
         try:
@@ -644,7 +798,7 @@ def run_supervisor():
             else:
                 cmd = [exe, "--worker", f"--parent={my_pid}"]
 
-            p = subprocess.Popen(cmd, creationflags=CREATE_NO_WINDOW)
+            p = subprocess.Popen(cmd, creationflags=CREATION_FLAGS)
             # Wait for worker. If killed in Task Manager, wait() returns immediately!
             p.wait()
             # Revive immediately!
@@ -672,10 +826,14 @@ def watch_and_revive_supervisor(parent_pid: int):
                 if wait_res == 0:  # WAIT_OBJECT_0: Supervisor actually terminated!
                     exe = sys.executable if getattr(sys, 'frozen', False) else [sys.executable, os.path.abspath(__file__)]
                     CREATE_NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
+                    DETACHED_PROCESS = 0x00000008 if os.name == 'nt' else 0
+                    CREATE_NEW_PROCESS_GROUP = 0x00000200 if os.name == 'nt' else 0
+                    flags = CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
                     if isinstance(exe, list):
-                        subprocess.Popen(exe, creationflags=CREATE_NO_WINDOW)
+                        subprocess.Popen(exe, creationflags=flags)
                     else:
-                        subprocess.Popen([exe], creationflags=CREATE_NO_WINDOW)
+                        subprocess.Popen([exe], creationflags=flags)
+                    os._exit(0)
         except Exception:
             pass
 
