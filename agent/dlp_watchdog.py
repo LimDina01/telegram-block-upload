@@ -108,29 +108,135 @@ def setup_logger(log_file_path: str) -> logging.Logger:
     return logger
 
 
-def show_alert_popup(title: str, message: str) -> None:
-    """Displays a centered, topmost modal alert box on the active Windows desktop (works from SYSTEM Session 0)."""
+def show_alert_popup(
+    title: str,
+    message: str,
+    app_name: str = "Telegram.exe",
+    pid: int = 0,
+    file_name: str = "",
+    reason: str = "",
+    summary_text: str = "",
+) -> None:
+    """Displays a centered, topmost light-theme WPF alert card on the active Windows desktop."""
     def _popup():
         try:
             if os.name == "nt":
                 import base64
-                t_b64 = base64.b64encode(title.encode("utf-8")).decode("ascii")
-                m_b64 = base64.b64encode(message.encode("utf-8")).decode("ascii")
+                import html
+
+                e_app = html.escape(f"{app_name} (PID {pid})" if pid else app_name)
+                e_file = html.escape(file_name or "Unknown File")
+                e_reason = html.escape(reason or "Blocked by corporate DLP policy")
+                e_summary = html.escape(
+                    summary_text
+                    or "Unauthorized transfer of proprietary 3D assets or archive files is prohibited."
+                )
+                e_time = html.escape(time.strftime("%Y-%m-%d %H:%M:%S"))
+
+                xaml = f"""<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{html.escape(title)}"
+        Width="490" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False">
+    <Border Margin="16" CornerRadius="14" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.28" Color="#0F172A"/>
+        </Border.Effect>
+        <StackPanel>
+            <Border Height="5" CornerRadius="14,14,0,0" Background="#DC2626"/>
+            <Grid Margin="22,18,22,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Width="42" Height="42" CornerRadius="10" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" VerticalAlignment="Center">
+                    <Path Data="M12,1 L3,5 L3,11 C3,16.55 6.84,21.74 12,23 C17.16,21.74 21,16.55 21,11 L21,5 L12,1 Z M13,17 L11,17 L11,15 L13,15 L13,17 Z M13,13 L11,13 L11,7 L13,7 L13,13 Z"
+                          Fill="#DC2626" Stretch="Uniform" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Grid.Column="1" Margin="14,0,10,0" VerticalAlignment="Center">
+                    <TextBlock Text="UPLOAD BLOCKED" FontFamily="Segoe UI" FontSize="16" FontWeight="Bold" Foreground="#0F172A"/>
+                    <TextBlock Text="Corporate Data Loss Prevention Policy" FontFamily="Segoe UI" FontSize="12" Foreground="#64748B" Margin="0,2,0,0"/>
+                </StackPanel>
+                <Border Grid.Column="2" CornerRadius="10" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" Padding="9,4" VerticalAlignment="Top">
+                    <TextBlock Text="LOGGED" FontFamily="Segoe UI" FontSize="10" FontWeight="Bold" Foreground="#DC2626"/>
+                </Border>
+            </Grid>
+            <TextBlock Margin="22,0,22,14" FontFamily="Segoe UI" FontSize="12.5" Foreground="#334155" TextWrapping="Wrap" Text="{e_summary}"/>
+            <Border Margin="22,0,22,16" CornerRadius="10" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" Padding="14,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="115"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Application" FontFamily="Segoe UI" FontSize="12" Foreground="#64748B" Margin="0,0,0,7"/>
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{e_app}" FontFamily="Segoe UI" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,7"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Blocked File" FontFamily="Segoe UI" FontSize="12" Foreground="#64748B" Margin="0,0,0,7"/>
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{e_file}" FontFamily="Segoe UI" FontSize="12" FontWeight="SemiBold" Foreground="#DC2626" TextTrimming="CharacterEllipsis" Margin="0,0,0,7"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Policy Reason" FontFamily="Segoe UI" FontSize="12" Foreground="#64748B" Margin="0,0,0,7"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{e_reason}" FontFamily="Segoe UI" FontSize="12" Foreground="#334155" TextWrapping="Wrap" Margin="0,0,0,7"/>
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Timestamp" FontFamily="Segoe UI" FontSize="12" Foreground="#64748B"/>
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{e_time}" FontFamily="Segoe UI" FontSize="12" Foreground="#475569"/>
+                </Grid>
+            </Border>
+            <Grid Margin="22,0,22,20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Need to send this file? Request a 1-Time Pass from IT."
+                           FontFamily="Segoe UI" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                <Button Grid.Column="1" x:Name="BtnOk" Content="Understood" IsDefault="True" IsCancel="True"
+                        FontFamily="Segoe UI" FontSize="12.5" FontWeight="SemiBold" Foreground="#FFFFFF"
+                        Padding="20,8" Cursor="Hand" BorderThickness="0">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="bd" CornerRadius="8" Background="#DC2626" Padding="{{TemplateBinding Padding}}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#EF4444"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="bd" Property="Background" Value="#B91C1C"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>"""
+
+                xaml_b64 = base64.b64encode(xaml.encode("utf-8")).decode("ascii")
                 ps_script = (
-                    "Add-Type -AssemblyName System.Windows.Forms;"
-                    "$t=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('" + t_b64 + "'));"
-                    "$m=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('" + m_b64 + "'));"
-                    "$f=New-Object System.Windows.Forms.Form;"
-                    "$f.TopMost=$true;$f.StartPosition='CenterScreen';$f.ShowInTaskbar=$false;"
-                    "[System.Windows.Forms.MessageBox]::Show($f,$m,$t,[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Error)|Out-Null;"
-                    "$f.Dispose()"
+                    "Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase;"
+                    "$x=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('" + xaml_b64 + "'));"
+                    "$r=New-Object System.Xml.XmlNodeReader ([xml]$x);"
+                    "$w=[Windows.Markup.XamlReader]::Load($r);"
+                    "$w.FindName('BtnOk').Add_Click({$w.Close()});"
+                    "$w.Add_MouseLeftButtonDown({$w.DragMove()});"
+                    "$w.ShowDialog()|Out-Null"
                 )
                 enc = base64.b64encode(ps_script.encode("utf-16-le")).decode("ascii")
                 ps_exe = os.path.join(
                     os.environ.get("WINDIR", r"C:\Windows"),
                     "System32", "WindowsPowerShell", "v1.0", "powershell.exe"
                 )
-                cmd = f'"{ps_exe}" -NoProfile -WindowStyle Hidden -EncodedCommand {enc}'
+                cmd = f'"{ps_exe}" -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {enc}'
                 if _launch_in_active_user_session(ps_exe, cmd_line=cmd, hide_window=True):
                     return
         except Exception:
@@ -802,7 +908,15 @@ class DLPWatchdog:
                 f"Company policy prohibits sharing proprietary 3D assets or archives.\n"
                 f"{action_desc}"
             )
-            show_alert_popup(popup_title, popup_msg)
+            show_alert_popup(
+                popup_title,
+                popup_msg,
+                app_name=name,
+                pid=pid,
+                file_name=os.path.basename(file_path),
+                reason=reason,
+                summary_text=f"Company policy prohibits sharing proprietary 3D assets or archives. {action_desc}",
+            )
 
     def _safe_get_open_files(self, proc: psutil.Process) -> List[str]:
         """
