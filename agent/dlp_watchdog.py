@@ -109,48 +109,37 @@ def setup_logger(log_file_path: str) -> logging.Logger:
 
 
 def show_alert_popup(title: str, message: str) -> None:
-    """Displays a modal alert box on the active Windows desktop (works from SYSTEM Session 0 via WTSSendMessageW)."""
+    """Displays a centered, topmost modal alert box on the active Windows desktop (works from SYSTEM Session 0)."""
     def _popup():
         try:
             if os.name == "nt":
-                import ctypes.wintypes as wt
-                kernel32 = ctypes.windll.kernel32
-                wtsapi32 = ctypes.windll.wtsapi32
-
-                kernel32.WTSGetActiveConsoleSessionId.argtypes = []
-                kernel32.WTSGetActiveConsoleSessionId.restype = wt.DWORD
-
-                wtsapi32.WTSSendMessageW.argtypes = [
-                    wt.HANDLE, wt.DWORD,
-                    wt.LPWSTR, wt.DWORD,
-                    wt.LPWSTR, wt.DWORD,
-                    wt.DWORD, wt.DWORD,
-                    ctypes.POINTER(wt.DWORD), wt.BOOL,
-                ]
-                wtsapi32.WTSSendMessageW.restype = wt.BOOL
-
-                session_id = kernel32.WTSGetActiveConsoleSessionId()
-                if session_id != 0xFFFFFFFF:
-                    response = wt.DWORD(0)
-                    title_bytes = len(title.encode("utf-16-le"))
-                    msg_bytes = len(message.encode("utf-16-le"))
-                    ok = wtsapi32.WTSSendMessageW(
-                        0,  # WTS_CURRENT_SERVER_HANDLE
-                        session_id,
-                        title, title_bytes,
-                        message, msg_bytes,
-                        MB_OK | MB_ICONSTOP | MB_SYSTEMMODAL,
-                        0,  # Stay visible until user clicks OK
-                        ctypes.byref(response),
-                        False,
-                    )
-                    if ok:
-                        return
+                import base64
+                t_b64 = base64.b64encode(title.encode("utf-8")).decode("ascii")
+                m_b64 = base64.b64encode(message.encode("utf-8")).decode("ascii")
+                ps_script = (
+                    "Add-Type -AssemblyName System.Windows.Forms;"
+                    "$t=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('" + t_b64 + "'));"
+                    "$m=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('" + m_b64 + "'));"
+                    "$f=New-Object System.Windows.Forms.Form;"
+                    "$f.TopMost=$true;$f.StartPosition='CenterScreen';$f.ShowInTaskbar=$false;"
+                    "[System.Windows.Forms.MessageBox]::Show($f,$m,$t,[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Error)|Out-Null;"
+                    "$f.Dispose()"
+                )
+                enc = base64.b64encode(ps_script.encode("utf-16-le")).decode("ascii")
+                ps_exe = os.path.join(
+                    os.environ.get("WINDIR", r"C:\Windows"),
+                    "System32", "WindowsPowerShell", "v1.0", "powershell.exe"
+                )
+                cmd = f'"{ps_exe}" -NoProfile -WindowStyle Hidden -EncodedCommand {enc}'
+                if _launch_in_active_user_session(ps_exe, cmd_line=cmd, hide_window=True):
+                    return
         except Exception:
             pass
 
         try:
-            flags = MB_OK | MB_ICONSTOP | MB_SYSTEMMODAL | MB_SERVICE_NOTIFICATION
+            MB_SETFOREGROUND = 0x00010000
+            MB_TOPMOST = 0x00040000
+            flags = MB_OK | MB_ICONSTOP | MB_SYSTEMMODAL | MB_SETFOREGROUND | MB_TOPMOST
             ctypes.windll.user32.MessageBoxW(0, message, title, flags)
         except Exception as e:
             print(f"[ERROR] Failed to show Windows popup: {e}", file=sys.stderr)
@@ -330,7 +319,7 @@ def protect_current_process():
         pass
 
 
-def _launch_in_active_user_session(exe_path: str) -> bool:
+def _launch_in_active_user_session(exe_path: str, cmd_line: Optional[str] = None, hide_window: bool = False) -> bool:
     """
     Launches a GUI application in the active interactive user's desktop session
     (e.g. Session 1) when this watchdog is running under NT AUTHORITY\\SYSTEM (Session 0).
@@ -445,18 +434,24 @@ def _launch_in_active_user_session(exe_path: str) -> bool:
         si = STARTUPINFOW()
         si.cb = ctypes.sizeof(STARTUPINFOW)
         si.lpDesktop = "winsta0\\default"
+        if hide_window:
+            si.dwFlags = 0x00000001  # STARTF_USESHOWWINDOW
+            si.wShowWindow = 0       # SW_HIDE
 
         CREATE_UNICODE_ENVIRONMENT = 0x00000400
+        CREATE_NO_WINDOW = 0x08000000
+        creation_flags = CREATE_UNICODE_ENVIRONMENT | (CREATE_NO_WINDOW if hide_window else 0)
         work_dir = os.path.dirname(exe_path) or None
+        cmd_buf = ctypes.create_unicode_buffer(cmd_line) if cmd_line else None
 
         ok = advapi32.CreateProcessAsUserW(
             primary_token,
-            exe_path,
-            None,
+            None if cmd_buf is not None else exe_path,
+            cmd_buf,
             None,
             None,
             False,
-            CREATE_UNICODE_ENVIRONMENT,
+            creation_flags,
             env_block if env_block.value else None,
             work_dir,
             ctypes.byref(si),
