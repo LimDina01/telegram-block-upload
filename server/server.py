@@ -519,6 +519,9 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DLP Incident & Security Operations Center</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         :root {
             /* Night / Dark Theme */
@@ -600,7 +603,8 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
         }
 
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Khmer UI", "Leelawadee UI", Roboto, "Inter", Helvetica, Arial, sans-serif; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Kantumruy Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", "Khmer UI", "Leelawadee UI", Roboto, "Inter", Helvetica, Arial, sans-serif; }
+        html[lang="km"] body { line-height: 1.65; }
         body { background-color: var(--bg-body); color: var(--text-main); padding: 24px 28px; min-height: 100vh; transition: background-color 0.2s ease, color 0.2s ease; line-height: 1.5; }
         
         .container { max-width: 1520px; margin: 0 auto; }
@@ -893,8 +897,8 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         .status-badge {
             display: inline-flex; align-items: center; gap: 5px;
             padding: 4px 10px; border-radius: 6px;
-            font-size: 11px; font-weight: 800; letter-spacing: 0.6px;
-            text-transform: uppercase;
+            font-size: 11px; font-weight: 800; letter-spacing: 0.4px;
+            text-transform: uppercase; white-space: nowrap;
         }
         .status-blocked {
             background: var(--accent-red-bg);
@@ -1341,14 +1345,14 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 <table>
                     <thead>
                         <tr>
-                            <th style="width: 110px;" data-i18n="colStatus">Status</th>
+                            <th style="width: 145px;" data-i18n="colStatus">Status</th>
                             <th style="width: 160px;" data-i18n="colTimestamp">Timestamp</th>
                             <th style="width: 210px;" data-i18n="colHostUser">Workstation & User</th>
                             <th style="width: 140px;" data-i18n="colProcess">Process</th>
                             <th data-i18n="colTargetFile">Target File & Path</th>
                             <th style="width: 110px; text-align: center;" data-i18n="colSize">Size</th>
                             <th data-i18n="colReason">Security Reason / Threat</th>
-                            <th style="width: 125px; text-align: center;" data-i18n="colAction">Quick Action</th>
+                            <th style="width: 145px; text-align: center;" data-i18n="colAction">Quick Action</th>
                         </tr>
                     </thead>
                     <tbody id="incidentTableBody">
@@ -2205,6 +2209,9 @@ HTML_LOGIN = r"""<!DOCTYPE html>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sign In - DLP Security Operations Center</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
         :root {
             --bg-body: #0b1120;
@@ -2234,7 +2241,7 @@ HTML_LOGIN = r"""<!DOCTYPE html>
             --accent-red-border: #fecdd3;
             --shadow-card: 0 20px 35px -10px rgba(0, 0, 0, 0.08);
         }
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", Arial, sans-serif; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Kantumruy Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", "Khmer UI", "Leelawadee UI", Roboto, "Inter", Arial, sans-serif; }
         body {
             background-color: var(--bg-body);
             color: var(--text-main);
