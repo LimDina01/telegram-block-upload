@@ -61,7 +61,11 @@ const DLP_RULES = {
     const ext = lower.substring(lower.lastIndexOf('.'));
 
     // 1. Check if the file contains any forbidden/dangerous binary headers (EXE, 3D, ZIP)
+    const officeZipExts = [".docx", ".xlsx", ".pptx"];
     for (const sig of this.dangerousSignatures) {
+      if (sig.name === "ZIP Archive" && officeZipExts.includes(ext)) {
+        continue; // Office Open XML documents legitimately start with PK\x03\x04
+      }
       if (uint8.length >= sig.bytes.length) {
         let match = true;
         for (let i = 0; i < sig.bytes.length; i++) {
