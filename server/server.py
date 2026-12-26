@@ -600,7 +600,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
         }
 
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", Helvetica, Arial, sans-serif; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Khmer UI", "Leelawadee UI", Roboto, "Inter", Helvetica, Arial, sans-serif; }
         body { background-color: var(--bg-body); color: var(--text-main); padding: 24px 28px; min-height: 100vh; transition: background-color 0.2s ease, color 0.2s ease; line-height: 1.5; }
         
         .container { max-width: 1520px; margin: 0 auto; }
@@ -1219,10 +1219,10 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 <div class="shield-icon-badge">🛡️</div>
                 <div>
                     <div class="header-title-row">
-                        <h1>DLP Incident & Security Operations Center</h1>
-                        <span class="version-tag">ENTERPRISE JIT</span>
+                        <h1 data-i18n="headerTitle">DLP Incident & Security Operations Center</h1>
+                        <span class="version-tag" data-i18n="versionTag">ENTERPRISE JIT</span>
                     </div>
-                    <div class="subtitle">Real-Time 3D Asset Leak Protection & Central Policy Authority</div>
+                    <div class="subtitle" data-i18n="headerSubtitle">Real-Time 3D Asset Leak Protection & Central Policy Authority</div>
                 </div>
             </div>
             <div class="header-actions">
@@ -1230,17 +1230,21 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                     <span>👤</span>
                     <span id="adminUserLabel">Admin</span>
                 </div>
+                <button class="theme-switch-btn" id="langToggleBtn" onclick="toggleLanguage()" title="Switch Language (English / ខ្មែរ)">
+                    <span id="langFlag">🇰🇭</span>
+                    <span id="langLabel">ខ្មែរ</span>
+                </button>
                 <button class="theme-switch-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle Day/Night Mode">
                     <span id="themeIcon">☀️</span>
                     <span id="themeLabel">Light Mode</span>
                 </button>
                 <div class="status-pill">
                     <span class="pulse-dot"></span>
-                    <span>MONITOR LISTENING</span>
+                    <span data-i18n="monitorListening">MONITOR LISTENING</span>
                 </div>
                 <button class="theme-switch-btn" onclick="logoutAdmin()" title="Sign out of Dashboard" style="color: var(--accent-red); border-color: var(--accent-red-border);">
                     <span>🚪</span>
-                    <span>Logout</span>
+                    <span data-i18n="logoutBtn">Logout</span>
                 </button>
             </div>
         </header>
@@ -1249,47 +1253,47 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         <div class="stats-grid">
             <div class="stat-card">
                 <div class="stat-card-header">
-                    <span class="stat-label">Total Interceptions</span>
+                    <span class="stat-label" data-i18n="statTotalLabel">Total Interceptions</span>
                     <div class="stat-icon icon-red">🛡️</div>
                 </div>
                 <div class="stat-value red" id="stat-total">0</div>
-                <div class="stat-subtext">Total leaks stopped by agent</div>
+                <div class="stat-subtext" data-i18n="statTotalSub">Total leaks stopped by agent</div>
             </div>
             
             <div class="stat-card">
                 <div class="stat-card-header">
-                    <span class="stat-label">Blocked Today</span>
+                    <span class="stat-label" data-i18n="statTodayLabel">Blocked Today</span>
                     <div class="stat-icon icon-amber">⚡</div>
                 </div>
                 <div class="stat-value amber" id="stat-today">0</div>
-                <div class="stat-subtext">Incidents in the last 24h</div>
+                <div class="stat-subtext" data-i18n="statTodaySub">Incidents in the last 24h</div>
             </div>
 
             <div class="stat-card">
                 <div class="stat-card-header">
-                    <span class="stat-label">Active Upload Passes</span>
+                    <span class="stat-label" data-i18n="statPassesLabel">Active Upload Passes</span>
                     <div class="stat-icon icon-green">🎟️</div>
                 </div>
                 <div class="stat-value green" id="stat-passes">0</div>
-                <div class="stat-subtext">Temporary authorized passes</div>
+                <div class="stat-subtext" data-i18n="statPassesSub">Temporary authorized passes</div>
             </div>
 
             <div class="stat-card">
                 <div class="stat-card-header">
-                    <span class="stat-label">Monitored PCs</span>
+                    <span class="stat-label" data-i18n="statHostsLabel">Monitored PCs</span>
                     <div class="stat-icon icon-blue">💻</div>
                 </div>
                 <div class="stat-value blue" id="stat-hosts">0</div>
-                <div class="stat-subtext">Connected active workstations</div>
+                <div class="stat-subtext" data-i18n="statHostsSub">Connected active workstations</div>
             </div>
 
             <div class="stat-card">
                 <div class="stat-card-header">
-                    <span class="stat-label">Identified Artists</span>
+                    <span class="stat-label" data-i18n="statUsersLabel">Identified Artists</span>
                     <div class="stat-icon icon-purple">👥</div>
                 </div>
                 <div class="stat-value purple" id="stat-users">0</div>
-                <div class="stat-subtext">Distinct accounts tracked</div>
+                <div class="stat-subtext" data-i18n="statUsersSub">Distinct accounts tracked</div>
             </div>
         </div>
 
@@ -1299,11 +1303,11 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 <div class="passes-title-group">
                     <span style="font-size: 20px;">🎟️</span>
                     <div>
-                        <strong class="passes-title">Active Temporary Upload Passes (In-Memory JIT)</strong>
-                        <div style="font-size: 11px; color: var(--text-muted);">Workstations authorized to upload restricted assets within active time-window</div>
+                        <strong class="passes-title" data-i18n="passesTitle">Active Temporary Upload Passes (In-Memory JIT)</strong>
+                        <div style="font-size: 11px; color: var(--text-muted);" data-i18n="passesSub">Workstations authorized to upload restricted assets within active time-window</div>
                     </div>
                 </div>
-                <button onclick="openPassModal()" class="btn btn-grant-pass" style="padding: 6px 14px; font-size: 12px;">+ Issue New Pass</button>
+                <button onclick="openPassModal()" class="btn btn-grant-pass" style="padding: 6px 14px; font-size: 12px;" data-i18n="issueNewPassBtn">+ Issue New Pass</button>
             </div>
             <div id="passesGrid" class="passes-grid">
                 <!-- Dynamically populated pass chips -->
@@ -1315,19 +1319,19 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             <div class="toolbar-left">
                 <div class="search-wrapper">
                     <span class="search-icon">🔍</span>
-                    <input type="text" id="searchInput" class="search-input" placeholder="Filter by computer, artist, file name or reason..." oninput="filterIncidents()">
+                    <input type="text" id="searchInput" class="search-input" data-i18n-placeholder="searchPlaceholder" placeholder="Filter by computer, artist, file name or reason..." oninput="filterIncidents()">
                 </div>
                 <div class="filter-chips">
-                    <button class="filter-chip active" id="filterAll" onclick="setFilter('ALL')">All (<span id="countAll">0</span>)</button>
-                    <button class="filter-chip" id="filterBlocked" onclick="setFilter('BLOCKED')">🛑 Blocked (<span id="countBlocked">0</span>)</button>
-                    <button class="filter-chip" id="filterPermitted" onclick="setFilter('PERMITTED')">✅ Permitted (<span id="countPermitted">0</span>)</button>
+                    <button class="filter-chip active" id="filterAll" onclick="setFilter('ALL')"><span data-i18n="filterAll">All</span> (<span id="countAll">0</span>)</button>
+                    <button class="filter-chip" id="filterBlocked" onclick="setFilter('BLOCKED')">🛑 <span data-i18n="filterBlocked">Blocked</span> (<span id="countBlocked">0</span>)</button>
+                    <button class="filter-chip" id="filterPermitted" onclick="setFilter('PERMITTED')">✅ <span data-i18n="filterPermitted">Permitted</span> (<span id="countPermitted">0</span>)</button>
                 </div>
             </div>
             <div class="toolbar-right">
-                <button class="btn btn-grant-pass" onclick="openPassModal()">🎟️ Grant Upload Pass</button>
-                <button class="btn btn-export" onclick="exportCSV()">📊 Export CSV</button>
-                <button class="btn btn-simulate" onclick="triggerTestSimulation()">🧪 Simulate Leak</button>
-                <button class="btn btn-clear" onclick="clearLogs()">🗑️ Clear Logs</button>
+                <button class="btn btn-grant-pass" onclick="openPassModal()" data-i18n="btnGrantPass">🎟️ Grant Upload Pass</button>
+                <button class="btn btn-export" onclick="exportCSV()" data-i18n="btnExport">📊 Export CSV</button>
+                <button class="btn btn-simulate" onclick="triggerTestSimulation()" data-i18n="btnSimulate">🧪 Simulate Leak</button>
+                <button class="btn btn-clear" onclick="clearLogs()" data-i18n="btnClear">🗑️ Clear Logs</button>
             </div>
         </div>
 
@@ -1337,14 +1341,14 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 <table>
                     <thead>
                         <tr>
-                            <th style="width: 110px;">Status</th>
-                            <th style="width: 160px;">Timestamp</th>
-                            <th style="width: 210px;">Workstation & User</th>
-                            <th style="width: 140px;">Process</th>
-                            <th>Target File & Path</th>
-                            <th style="width: 110px; text-align: center;">Size</th>
-                            <th>Security Reason / Threat</th>
-                            <th style="width: 125px; text-align: center;">Quick Action</th>
+                            <th style="width: 110px;" data-i18n="colStatus">Status</th>
+                            <th style="width: 160px;" data-i18n="colTimestamp">Timestamp</th>
+                            <th style="width: 210px;" data-i18n="colHostUser">Workstation & User</th>
+                            <th style="width: 140px;" data-i18n="colProcess">Process</th>
+                            <th data-i18n="colTargetFile">Target File & Path</th>
+                            <th style="width: 110px; text-align: center;" data-i18n="colSize">Size</th>
+                            <th data-i18n="colReason">Security Reason / Threat</th>
+                            <th style="width: 125px; text-align: center;" data-i18n="colAction">Quick Action</th>
                         </tr>
                     </thead>
                     <tbody id="incidentTableBody">
@@ -1352,7 +1356,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                             <td colspan="8">
                                 <div class="empty-state">
                                     <div class="empty-icon">🛡️</div>
-                                    <h3>Loading security incident records...</h3>
+                                    <h3 data-i18n="loadingRecords">Loading security incident records...</h3>
                                 </div>
                             </td>
                         </tr>
@@ -1363,11 +1367,11 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             <!-- Pagination Bar -->
             <div class="pagination-bar" id="paginationBar">
                 <div class="pagination-info">
-                    Showing <strong id="pageRangeStart">0</strong> to <strong id="pageRangeEnd">0</strong> of <strong id="pageTotalCount">0</strong> incidents
+                    <span data-i18n="showing">Showing</span> <strong id="pageRangeStart">0</strong> <span data-i18n="to">to</span> <strong id="pageRangeEnd">0</strong> <span data-i18n="of">of</span> <strong id="pageTotalCount">0</strong> <span data-i18n="incidentsWord">incidents</span>
                 </div>
                 <div class="pagination-controls">
                     <div class="page-size-selector">
-                        <span>Rows per page:</span>
+                        <span data-i18n="rowsPerPage">Rows per page:</span>
                         <select id="pageSizeSelect" class="page-size-select" onchange="changePageSize(this.value)">
                             <option value="10" selected>10</option>
                             <option value="25">25</option>
@@ -1384,8 +1388,8 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
 
         <!-- Footer -->
         <footer>
-            <div>Enterprise Data Loss Prevention System &bull; Active Real-Time Telegram Interception &bull; In-Memory JIT Authority</div>
-            <div>Local Endpoint: <code id="localIpLabel" style="font-family: monospace; color: var(--accent-blue);">127.0.0.1:5000</code></div>
+            <div data-i18n="footerText">Enterprise Data Loss Prevention System &bull; Active Real-Time Telegram Interception &bull; In-Memory JIT Authority</div>
+            <div><span data-i18n="localEndpoint">Local Endpoint:</span> <code id="localIpLabel" style="font-family: monospace; color: var(--accent-blue);">127.0.0.1:5000</code></div>
         </footer>
     </div>
 
@@ -1396,8 +1400,8 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 <div class="modal-title-box">
                     <div class="modal-icon-badge">🎟️</div>
                     <div>
-                        <div class="modal-title">Grant Temporary Upload Pass</div>
-                        <div class="modal-subtitle">In-Memory Just-In-Time Exemption Authority</div>
+                        <div class="modal-title" data-i18n="modalTitle">Grant Temporary Upload Pass</div>
+                        <div class="modal-subtitle" data-i18n="modalSubtitle">In-Memory Just-In-Time Exemption Authority</div>
                     </div>
                 </div>
                 <button class="modal-close-btn" onclick="closePassModal()">&times;</button>
@@ -1405,31 +1409,31 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             
             <div class="modal-notice">
                 <span class="modal-notice-icon">🛡️</span>
-                <div class="modal-notice-text">
+                <div class="modal-notice-text" data-i18n="modalNoticeHtml">
                     <strong>Auto-Burning Pass:</strong> Authorized for legitimate asset transfer. In-flight uploads complete uninterrupted even if transmission exceeds the initial time window.
                 </div>
             </div>
 
             <div class="form-group">
                 <label class="form-label">
-                    <span>Target Workstation (Hostname)</span>
-                    <span style="font-weight: normal; color: var(--text-muted); font-size: 10px;">Device Identifier</span>
+                    <span data-i18n="labelHost">Target Workstation (Hostname)</span>
+                    <span style="font-weight: normal; color: var(--text-muted); font-size: 10px;" data-i18n="labelHostHint">Device Identifier</span>
                 </label>
-                <input type="text" id="passHostname" class="form-input" placeholder="e.g. XAS0001095 or * (All Workstations)" oninput="updateModalSummary()">
+                <input type="text" id="passHostname" class="form-input" data-i18n-placeholder="phHost" placeholder="e.g. XAS0001095 or * (All Workstations)" oninput="updateModalSummary()">
                 <div class="preset-row">
-                    <span class="preset-chip active" onclick="fillHost('XAS0001095', this)">💻 This PC (XAS0001095)</span>
-                    <span class="preset-chip" onclick="fillHost('*', this)">🌐 All PCs (*)</span>
+                    <span class="preset-chip active" onclick="fillHost('XAS0001095', this)">💻 <span data-i18n="presetThisPc">This PC</span> (XAS0001095)</span>
+                    <span class="preset-chip" onclick="fillHost('*', this)">🌐 <span data-i18n="presetAllPcs">All PCs</span> (*)</span>
                 </div>
             </div>
 
             <div class="form-group">
                 <label class="form-label">
-                    <span>Allowed File Name / Wildcard Pattern</span>
-                    <span style="font-weight: normal; color: var(--text-muted); font-size: 10px;">Exact or Pattern</span>
+                    <span data-i18n="labelFile">Allowed File Name / Wildcard Pattern</span>
+                    <span style="font-weight: normal; color: var(--text-muted); font-size: 10px;" data-i18n="labelFileHint">Exact or Pattern</span>
                 </label>
-                <input type="text" id="passTargetFile" class="form-input" placeholder="e.g. Character_V2.fbx, *.zip, or * (Any file)" oninput="updateModalSummary()">
+                <input type="text" id="passTargetFile" class="form-input" data-i18n-placeholder="phFile" placeholder="e.g. Character_V2.fbx, *.zip, or * (Any file)" oninput="updateModalSummary()">
                 <div class="preset-row">
-                    <span class="preset-chip" onclick="fillFile('*', this)">📦 Any File (*)</span>
+                    <span class="preset-chip" onclick="fillFile('*', this)">📦 <span data-i18n="presetAnyFile">Any File</span> (*)</span>
                     <span class="preset-chip" onclick="fillFile('*.fbx', this)">🎨 *.fbx</span>
                     <span class="preset-chip" onclick="fillFile('*.zip', this)">🗜️ *.zip</span>
                     <span class="preset-chip" onclick="fillFile('*.blend', this)">🧊 *.blend</span>
@@ -1440,24 +1444,24 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             <div class="form-row">
                 <div class="form-group">
                     <label class="form-label">
-                        <span>Upload Allowance</span>
+                        <span data-i18n="labelUses">Upload Allowance</span>
                     </label>
                     <select id="passAllowedUses" class="form-input" onchange="updateModalSummary()">
-                        <option value="1" selected>1 Upload Only (Single-Use)</option>
-                        <option value="2">2 Uploads</option>
-                        <option value="5">5 Uploads</option>
-                        <option value="999">Unlimited during window</option>
+                        <option value="1" selected data-i18n="optUse1">1 Upload Only (Single-Use)</option>
+                        <option value="2" data-i18n="optUse2">2 Uploads</option>
+                        <option value="5" data-i18n="optUse5">5 Uploads</option>
+                        <option value="999" data-i18n="optUseUnl">Unlimited during window</option>
                     </select>
                 </div>
                 <div class="form-group">
                     <label class="form-label">
-                        <span>Window to Start</span>
+                        <span data-i18n="labelDuration">Window to Start</span>
                     </label>
                     <select id="passDuration" class="form-input" onchange="updateModalSummary()">
-                        <option value="15" selected>15 Minutes</option>
-                        <option value="30">30 Minutes</option>
-                        <option value="60">1 Hour</option>
-                        <option value="120">2 Hours</option>
+                        <option value="15" selected data-i18n="optDur15">15 Minutes</option>
+                        <option value="30" data-i18n="optDur30">30 Minutes</option>
+                        <option value="60" data-i18n="optDur60">1 Hour</option>
+                        <option value="120" data-i18n="optDur120">2 Hours</option>
                     </select>
                 </div>
             </div>
@@ -1469,8 +1473,8 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             </div>
 
             <div class="modal-footer">
-                <button class="btn btn-export" onclick="closePassModal()">Cancel</button>
-                <button class="btn btn-grant-pass" onclick="submitGrantPass()">🎟️ Grant Pass Now</button>
+                <button class="btn btn-export" onclick="closePassModal()" data-i18n="btnCancel">Cancel</button>
+                <button class="btn btn-grant-pass" onclick="submitGrantPass()" data-i18n="btnGrantNow">🎟️ Grant Pass Now</button>
             </div>
         </div>
     </div>
@@ -1485,6 +1489,223 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         let currentFilter = 'ALL';
         let currentPage = 1;
         let pageSize = 10;
+        let currentLang = 'en';
+
+        const I18N = {
+            en: {
+                headerTitle: 'DLP Incident & Security Operations Center',
+                versionTag: 'ENTERPRISE JIT',
+                headerSubtitle: 'Real-Time 3D Asset Leak Protection & Central Policy Authority',
+                monitorListening: 'MONITOR LISTENING',
+                logoutBtn: 'Logout',
+                lightMode: 'Light Mode',
+                nightMode: 'Night Mode',
+                statTotalLabel: 'Total Interceptions',
+                statTotalSub: 'Total leaks stopped by agent',
+                statTodayLabel: 'Blocked Today',
+                statTodaySub: 'Incidents in the last 24h',
+                statPassesLabel: 'Active Upload Passes',
+                statPassesSub: 'Temporary authorized passes',
+                statHostsLabel: 'Monitored PCs',
+                statHostsSub: 'Connected active workstations',
+                statUsersLabel: 'Identified Artists',
+                statUsersSub: 'Distinct accounts tracked',
+                passesTitle: 'Active Temporary Upload Passes (In-Memory JIT)',
+                passesSub: 'Workstations authorized to upload restricted assets within active time-window',
+                issueNewPassBtn: '+ Issue New Pass',
+                searchPlaceholder: 'Filter by computer, artist, file name or reason...',
+                filterAll: 'All',
+                filterBlocked: 'Blocked',
+                filterPermitted: 'Permitted',
+                btnGrantPass: '🎟️ Grant Upload Pass',
+                btnExport: '📊 Export CSV',
+                btnSimulate: '🧪 Simulate Leak',
+                btnClear: '🗑️ Clear Logs',
+                colStatus: 'Status',
+                colTimestamp: 'Timestamp',
+                colHostUser: 'Workstation & User',
+                colProcess: 'Process',
+                colTargetFile: 'Target File & Path',
+                colSize: 'Size',
+                colReason: 'Security Reason / Threat',
+                colAction: 'Quick Action',
+                loadingRecords: 'Loading security incident records...',
+                showing: 'Showing',
+                to: 'to',
+                of: 'of',
+                incidentsWord: 'incidents',
+                rowsPerPage: 'Rows per page:',
+                footerText: 'Enterprise Data Loss Prevention System • Active Real-Time Telegram Interception • In-Memory JIT Authority',
+                localEndpoint: 'Local Endpoint:',
+                modalTitle: 'Grant Temporary Upload Pass',
+                modalSubtitle: 'In-Memory Just-In-Time Exemption Authority',
+                modalNoticeHtml: '<strong>Auto-Burning Pass:</strong> Authorized for legitimate asset transfer. In-flight uploads complete uninterrupted even if transmission exceeds the initial time window.',
+                labelHost: 'Target Workstation (Hostname)',
+                labelHostHint: 'Device Identifier',
+                phHost: 'e.g. XAS0001095 or * (All Workstations)',
+                presetThisPc: 'This PC',
+                presetAllPcs: 'All PCs',
+                labelFile: 'Allowed File Name / Wildcard Pattern',
+                labelFileHint: 'Exact or Pattern',
+                phFile: 'e.g. Character_V2.fbx, *.zip, or * (Any file)',
+                presetAnyFile: 'Any File',
+                labelUses: 'Upload Allowance',
+                optUse1: '1 Upload Only (Single-Use)',
+                optUse2: '2 Uploads',
+                optUse5: '5 Uploads',
+                optUseUnl: 'Unlimited during window',
+                labelDuration: 'Window to Start',
+                optDur15: '15 Minutes',
+                optDur30: '30 Minutes',
+                optDur60: '1 Hour',
+                optDur120: '2 Hours',
+                btnCancel: 'Cancel',
+                btnGrantNow: '🎟️ Grant Pass Now',
+                badgePermitted: '✅ PERMITTED',
+                badgeBlocked: '🛑 BLOCKED',
+                passBurned: '✔️ Pass Burned',
+                allowOneTime: '🎟️ Allow 1-Time',
+                revokeBtn: '🚫 Revoke',
+                usesLabel: 'Uses:',
+                emptyTitleNone: 'No security violations intercepted yet.',
+                emptyTitleMatch: 'No matching incidents found.',
+                emptySub: 'Listening on active Telegram file transfers.',
+                authorizingWord: 'Authorizing',
+                ofWord: 'of',
+                onWord: 'on',
+                windowWord: 'window',
+                confirmRevoke: 'Revoke this upload pass immediately? Workstation will return to strict block.',
+                confirmClear: 'Are you sure you want to clear all recorded DLP incident logs?'
+            },
+            km: {
+                headerTitle: 'មជ្ឈមណ្ឌលត្រួតពិនិត្យសុវត្ថិភាពទិន្នន័យ (DLP)',
+                versionTag: 'ប្រព័ន្ធសហគ្រាស JIT',
+                headerSubtitle: 'ប្រព័ន្ធការពារការលេចធ្លាយឯកសារ 3D និងគ្រប់គ្រងគោលការណ៍កណ្តាល',
+                monitorListening: 'កំពុងត្រួតពិនិត្យផ្ទាល់',
+                logoutBtn: 'ចាកចេញ',
+                lightMode: 'ផ្ទៃភ្លឺ',
+                nightMode: 'ផ្ទៃងងឹត',
+                statTotalLabel: 'ការទប់ស្កាត់សរុប',
+                statTotalSub: 'ចំនួនការផ្ញើឯកសារដែលបានទប់ស្កាត់',
+                statTodayLabel: 'ទប់ស្កាត់ថ្ងៃនេះ',
+                statTodaySub: 'ករណីក្នុងរយៈពេល ២៤ ម៉ោងចុងក្រោយ',
+                statPassesLabel: 'លិខិតអនុញ្ញាតសកម្ម',
+                statPassesSub: 'លិខិតអនុញ្ញាតផ្ញើឯកសារបណ្តោះអាសន្ន',
+                statHostsLabel: 'កុំព្យូទ័រកំពុងតាមដាន',
+                statHostsSub: 'ស្ថានីយ៍ការងារដែលបានភ្ជាប់',
+                statUsersLabel: 'អ្នកប្រើប្រាស់បានកំណត់អត្តសញ្ញាណ',
+                statUsersSub: 'គណនីបុគ្គលិកដែលបានកត់ត្រា',
+                passesTitle: 'លិខិតអនុញ្ញាតផ្ញើឯកសារបណ្តោះអាសន្នដែលកំពុងសកម្ម',
+                passesSub: 'កុំព្យូទ័រដែលត្រូវបានអនុញ្ញាតឱ្យផ្ញើឯកសារហាមឃាត់ក្នុងរយៈពេលកំណត់',
+                issueNewPassBtn: '+ ចេញលិខិតអនុញ្ញាតថ្មី',
+                searchPlaceholder: 'ស្វែងរកតាមឈ្មោះកុំព្យូទ័រ អ្នកប្រើប្រាស់ ឈ្មោះឯកសារ ឬមូលហេតុ...',
+                filterAll: 'ទាំងអស់',
+                filterBlocked: 'បានទប់ស្កាត់',
+                filterPermitted: 'បានអនុញ្ញាត',
+                btnGrantPass: '🎟️ ផ្តល់សិទ្ធិផ្ញើឯកសារ',
+                btnExport: '📊 ទាញយក CSV',
+                btnSimulate: '🧪 សាកល្បងការទប់ស្កាត់',
+                btnClear: '🗑️ សម្អាតកំណត់ត្រា',
+                colStatus: 'ស្ថានភាព',
+                colTimestamp: 'ពេលវេលា',
+                colHostUser: 'កុំព្យូទ័រ និងអ្នកប្រើ',
+                colProcess: 'កម្មវិធី',
+                colTargetFile: 'ឈ្មោះឯកសារ និងទីតាំង',
+                colSize: 'ទំហំ',
+                colReason: 'មូលហេតុសុវត្ថិភាព',
+                colAction: 'សកម្មភាពរហ័ស',
+                loadingRecords: 'កំពុងផ្ទុកកំណត់ត្រាសុវត្ថិភាព...',
+                showing: 'បង្ហាញ',
+                to: 'ដល់',
+                of: 'នៃ',
+                incidentsWord: 'ករណី',
+                rowsPerPage: 'ចំនួនជួរក្នុងមួយទំព័រ៖',
+                footerText: 'ប្រព័ន្ធការពារការលេចធ្លាយទិន្នន័យសហគ្រាស • ការទប់ស្កាត់ Telegram ផ្ទាល់ • ការគ្រប់គ្រង JIT',
+                localEndpoint: 'អាសយដ្ឋានម៉ាស៊ីនមេ៖',
+                modalTitle: 'ផ្តល់លិខិតអនុញ្ញាតផ្ញើឯកសារបណ្តោះអាសន្ន',
+                modalSubtitle: 'សិទ្ធិលើកលែងភ្លាមៗក្នុងអង្គចងចាំ (JIT)',
+                modalNoticeHtml: '<strong>លិខិតប្រើបានម្តង៖</strong> សម្រាប់ការផ្ញើឯកសារការងារស្របច្បាប់។ ឯកសារដែលកំពុងផ្ញើនឹងបញ្ចប់ដោយជោគជ័យទោះបីជាផុតម៉ោងកំណត់ក៏ដោយ។',
+                labelHost: 'កុំព្យូទ័រគោលដៅ (Hostname)',
+                labelHostHint: 'លេខសម្គាល់ឧបករណ៍',
+                phHost: 'ឧ. XAS0001095 ឬ * (គ្រប់កុំព្យូទ័រ)',
+                presetThisPc: 'កុំព្យូទ័រនេះ',
+                presetAllPcs: 'គ្រប់កុំព្យូទ័រ',
+                labelFile: 'ឈ្មោះឯកសារដែលអនុញ្ញាត / ទម្រង់',
+                labelFileHint: 'ឈ្មោះជាក់លាក់ ឬទម្រង់',
+                phFile: 'ឧ. Character_V2.fbx, *.zip, ឬ * (គ្រប់ឯកសារ)',
+                presetAnyFile: 'គ្រប់ឯកសារ',
+                labelUses: 'ចំនួនដងអនុញ្ញាត',
+                optUse1: 'ផ្ញើបាន ១ ដងប៉ុណ្ណោះ',
+                optUse2: 'ផ្ញើបាន ២ ដង',
+                optUse5: 'ផ្ញើបាន ៥ ដង',
+                optUseUnl: 'គ្មានដែនកំណត់ក្នុងម៉ោងអនុញ្ញាត',
+                labelDuration: 'រយៈពេលសុពលភាព',
+                optDur15: '១៥ នាទី',
+                optDur30: '៣០ នាទី',
+                optDur60: '១ ម៉ោង',
+                optDur120: '២ ម៉ោង',
+                btnCancel: 'បោះបង់',
+                btnGrantNow: '🎟️ ផ្តល់សិទ្ធិឥឡូវនេះ',
+                badgePermitted: '✅ បានអនុញ្ញាត',
+                badgeBlocked: '🛑 បានទប់ស្កាត់',
+                passBurned: '✔️ បានប្រើរួច',
+                allowOneTime: '🎟️ អនុញ្ញាត ១ ដង',
+                revokeBtn: '🚫 ដកហូត',
+                usesLabel: 'នៅសល់៖',
+                emptyTitleNone: 'មិនទាន់មានករណីបំពានសុវត្ថិភាពនៅឡើយទេ។',
+                emptyTitleMatch: 'រកមិនឃើញករណីដែលត្រូវនឹងការស្វែងរកទេ។',
+                emptySub: 'កំពុងត្រួតពិនិត្យការផ្ទេរឯកសារលើ Telegram។',
+                authorizingWord: 'កំពុងអនុញ្ញាត',
+                ofWord: 'សម្រាប់ឯកសារ',
+                onWord: 'នៅលើ',
+                windowWord: 'រយៈពេល',
+                confirmRevoke: 'តើអ្នកចង់ដកហូតលិខិតអនុញ្ញាតនេះភ្លាមៗមែនទេ? កុំព្យូទ័រនឹងត្រឡប់ទៅការទប់ស្កាត់តឹងរ៉ឹងវិញ។',
+                confirmClear: 'តើអ្នកប្រាកដថាចង់សម្អាតកំណត់ត្រាសុវត្ថិភាព DLP ទាំងអស់មែនទេ?'
+            }
+        };
+
+        function t(key) {
+            return (I18N[currentLang] && I18N[currentLang][key]) || I18N.en[key] || key;
+        }
+
+        function applyLanguage(lang) {
+            currentLang = (lang === 'km') ? 'km' : 'en';
+            try { localStorage.setItem('dlp_lang', currentLang); } catch(e) {}
+            document.documentElement.setAttribute('lang', currentLang);
+
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.getAttribute('data-i18n');
+                const val = t(key);
+                if (key.endsWith('Html')) el.innerHTML = val;
+                else el.innerText = val;
+            });
+
+            document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+                el.placeholder = t(el.getAttribute('data-i18n-placeholder'));
+            });
+
+            const lFlag = document.getElementById('langFlag');
+            const lLbl = document.getElementById('langLabel');
+            if (currentLang === 'km') {
+                if (lFlag) lFlag.innerText = '🇺🇸';
+                if (lLbl) lLbl.innerText = 'English';
+            } else {
+                if (lFlag) lFlag.innerText = '🇰🇭';
+                if (lLbl) lLbl.innerText = 'ខ្មែរ';
+            }
+
+            const theme = document.documentElement.getAttribute('data-theme') || 'light';
+            const tLbl = document.getElementById('themeLabel');
+            if (tLbl) tLbl.innerText = (theme === 'light') ? t('nightMode') : t('lightMode');
+
+            updateModalSummary();
+            renderExemptions();
+            renderIncidents(false);
+        }
+
+        function toggleLanguage() {
+            applyLanguage(currentLang === 'km' ? 'en' : 'km');
+        }
 
         function changePageSize(size) {
             pageSize = parseInt(size, 10);
@@ -1616,10 +1837,10 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                         </div>
                         <div class="pass-chip-footer">
                             <div class="pass-chip-meta">
-                                <span>Uses: <strong>${p.uses_remaining}/${p.allowed_uses}</strong></span>
+                                <span>${t('usesLabel')} <strong>${p.uses_remaining}/${p.allowed_uses}</strong></span>
                                 <span class="pass-badge-time">⏱️ ${timeStr}</span>
                             </div>
-                            <button onclick="revokePass(${p.id})" class="btn-revoke-pass" title="Revoke this pass immediately">🚫 Revoke</button>
+                            <button onclick="revokePass(${p.id})" class="btn-revoke-pass" title="Revoke this pass immediately">${t('revokeBtn')}</button>
                         </div>
                     </div>
                 `;
@@ -1688,8 +1909,8 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                         <td colspan="8">
                             <div class="empty-state">
                                 <div class="empty-icon">🛡️</div>
-                                <h3>${allIncidents.length === 0 ? "No security violations intercepted yet." : "No matching incidents found."}</h3>
-                                <p style="font-size: 13px; margin-top: 4px;">Listening on active Telegram file transfers.</p>
+                                <h3>${allIncidents.length === 0 ? t('emptyTitleNone') : t('emptyTitleMatch')}</h3>
+                                <p style="font-size: 13px; margin-top: 4px;">${t('emptySub')}</p>
                             </div>
                         </td>
                     </tr>
@@ -1702,12 +1923,12 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
                 const isFlash = highlightTop && index === 0;
                 const isPermitted = (item.action_taken || "").toUpperCase().includes("PERMITTED");
                 const badgeHtml = isPermitted 
-                    ? `<span class="status-badge status-permitted">✅ PERMITTED</span>`
-                    : `<span class="status-badge status-blocked">🛑 BLOCKED</span>`;
+                    ? `<span class="status-badge status-permitted">${t('badgePermitted')}</span>`
+                    : `<span class="status-badge status-blocked">${t('badgeBlocked')}</span>`;
 
                 const actionBtnHtml = isPermitted 
-                    ? `<span style="font-size: 11px; font-weight: 700; color: var(--accent-green);">✔️ Pass Burned</span>`
-                    : `<button onclick="quickAllow('${escapeHtml(item.hostname)}', '${escapeHtml(item.file_name)}')" class="btn-quick-allow" title="Grant 1-time upload pass for this file">🎟️ Allow 1-Time</button>`;
+                    ? `<span style="font-size: 11px; font-weight: 700; color: var(--accent-green);">${t('passBurned')}</span>`
+                    : `<button onclick="quickAllow('${escapeHtml(item.hostname)}', '${escapeHtml(item.file_name)}')" class="btn-quick-allow" title="Grant 1-time upload pass for this file">${t('allowOneTime')}</button>`;
 
                 // Format Threat / Security Reason with Icon
                 let reasonHtml = escapeHtml(item.reason || 'DLP Policy Breach');
@@ -1813,7 +2034,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
 
             const summaryEl = document.getElementById('modalSummaryText');
             if (summaryEl) {
-                summaryEl.innerHTML = `Authorizing <strong>${escapeHtml(usesText)}</strong> of <code style="color:var(--accent-green);font-weight:600;">${escapeHtml(file)}</code> on <strong>${escapeHtml(host)}</strong> &bull; ${escapeHtml(durText)} window`;
+                summaryEl.innerHTML = `${t('authorizingWord')} <strong>${escapeHtml(usesText)}</strong> ${t('ofWord')} <code style="color:var(--accent-green);font-weight:600;">${escapeHtml(file)}</code> ${t('onWord')} <strong>${escapeHtml(host)}</strong> &bull; ${t('windowWord')} ${escapeHtml(durText)}`;
             }
         }
 
@@ -1858,7 +2079,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         }
 
         async function revokePass(passId) {
-            if (!confirm("Revoke this upload pass immediately? Workstation will return to strict block.")) return;
+            if (!confirm(t('confirmRevoke'))) return;
             try {
                 const res = await fetch('/api/exemptions/revoke', {
                     method: 'POST',
@@ -1904,7 +2125,7 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
         }
 
         async function clearLogs() {
-            if (!confirm("Are you sure you want to clear all recorded DLP incident logs?")) return;
+            if (!confirm(t('confirmClear'))) return;
             try {
                 await fetch('/api/clear', { method: 'POST' });
                 highestKnownId = 0;
@@ -1928,10 +2149,10 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             const label = document.getElementById('themeLabel');
             if (theme === 'light') {
                 if (icon) icon.innerText = '🌙';
-                if (label) label.innerText = 'Night Mode';
+                if (label) label.innerText = t('nightMode');
             } else {
                 if (icon) icon.innerText = '☀️';
-                if (label) label.innerText = 'Light Mode';
+                if (label) label.innerText = t('lightMode');
             }
         }
 
@@ -1945,6 +2166,9 @@ HTML_DASHBOARD = r"""<!DOCTYPE html>
             let saved = 'light'; // Default to light or saved preference
             try { saved = localStorage.getItem('dlp_theme') || 'light'; } catch(e) {}
             applyTheme(saved);
+            let savedLang = 'en';
+            try { savedLang = localStorage.getItem('dlp_lang') || 'en'; } catch(e) {}
+            applyLanguage(savedLang);
         })();
 
         async function logoutAdmin() {
@@ -2086,12 +2310,13 @@ HTML_LOGIN = r"""<!DOCTYPE html>
     </style>
 </head>
 <body>
-    <div class="login-card">
+    <div class="login-card" style="position: relative;">
+        <button type="button" onclick="toggleLoginLang()" id="loginLangBtn" style="position: absolute; top: 18px; right: 18px; background: var(--input-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;">🇰🇭 ខ្មែរ</button>
         <div class="brand-row">
             <div class="shield-badge">🛡️</div>
             <div>
-                <h1>DLP Security Operations</h1>
-                <div class="subtitle">Central Policy & Incident Authority</div>
+                <h1 id="loginTitle">DLP Security Operations</h1>
+                <div class="subtitle" id="loginSubtitle">Central Policy & Incident Authority</div>
             </div>
         </div>
 
@@ -2101,11 +2326,11 @@ HTML_LOGIN = r"""<!DOCTYPE html>
 
         <form onsubmit="handleLogin(event)">
             <div class="form-group">
-                <label for="username">Username</label>
+                <label for="username" id="lblUser">Username</label>
                 <input type="text" id="username" autocomplete="username" placeholder="Enter admin username" required autofocus>
             </div>
             <div class="form-group">
-                <label for="password">Password</label>
+                <label for="password" id="lblPass">Password</label>
                 <input type="password" id="password" autocomplete="current-password" placeholder="Enter password" required>
             </div>
             <button type="submit" class="btn-login" id="loginBtn">🔐 Sign In to Dashboard</button>
@@ -2115,19 +2340,71 @@ HTML_LOGIN = r"""<!DOCTYPE html>
     </div>
 
     <script>
+        let loginLang = 'en';
+        const LOGIN_I18N = {
+            en: {
+                btnToggle: '🇰🇭 ខ្មែរ',
+                title: 'DLP Security Operations',
+                subtitle: 'Central Policy & Incident Authority',
+                lblUser: 'Username',
+                phUser: 'Enter admin username',
+                lblPass: 'Password',
+                phPass: 'Enter password',
+                btnSign: '🔐 Sign In to Dashboard',
+                verifying: 'Verifying...',
+                errInvalid: 'Invalid username or password.',
+                errNet: 'Network error connecting to server.'
+            },
+            km: {
+                btnToggle: '🇺🇸 English',
+                title: 'មជ្ឈមណ្ឌលសុវត្ថិភាព DLP',
+                subtitle: 'ការគ្រប់គ្រងគោលការណ៍កណ្តាល និងកំណត់ត្រាសុវត្ថិភាព',
+                lblUser: 'ឈ្មោះគណនី',
+                phUser: 'បញ្ចូលឈ្មោះអ្នកគ្រប់គ្រង',
+                lblPass: 'ពាក្យសម្ងាត់',
+                phPass: 'បញ្ចូលពាក្យសម្ងាត់',
+                btnSign: '🔐 ចូលទៅកាន់ផ្ទាំងគ្រប់គ្រង',
+                verifying: 'កំពុងផ្ទៀងផ្ទាត់...',
+                errInvalid: 'ឈ្មោះគណនី ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវទេ។',
+                errNet: 'បរាជ័យក្នុងការភ្ជាប់ទៅកាន់ម៉ាស៊ីនមេ។'
+            }
+        };
+
+        function applyLoginLang(lang) {
+            loginLang = (lang === 'km') ? 'km' : 'en';
+            try { localStorage.setItem('dlp_lang', loginLang); } catch(e) {}
+            const tr = LOGIN_I18N[loginLang];
+            document.getElementById('loginLangBtn').innerText = tr.btnToggle;
+            document.getElementById('loginTitle').innerText = tr.title;
+            document.getElementById('loginSubtitle').innerText = tr.subtitle;
+            document.getElementById('lblUser').innerText = tr.lblUser;
+            document.getElementById('username').placeholder = tr.phUser;
+            document.getElementById('lblPass').innerText = tr.lblPass;
+            document.getElementById('password').placeholder = tr.phPass;
+            document.getElementById('loginBtn').innerText = tr.btnSign;
+        }
+
+        function toggleLoginLang() {
+            applyLoginLang(loginLang === 'km' ? 'en' : 'km');
+        }
+
         (function() {
             let saved = 'light';
             try { saved = localStorage.getItem('dlp_theme') || 'light'; } catch(e) {}
             document.documentElement.setAttribute('data-theme', saved);
+            let savedLang = 'en';
+            try { savedLang = localStorage.getItem('dlp_lang') || 'en'; } catch(e) {}
+            applyLoginLang(savedLang);
         })();
 
         async function handleLogin(e) {
             e.preventDefault();
+            const tr = LOGIN_I18N[loginLang];
             const btn = document.getElementById('loginBtn');
             const errBox = document.getElementById('errorBox');
             errBox.style.display = 'none';
             btn.disabled = true;
-            btn.innerText = 'Verifying...';
+            btn.innerText = tr.verifying;
 
             const username = document.getElementById('username').value.trim();
             const password = document.getElementById('password').value;
@@ -2142,15 +2419,15 @@ HTML_LOGIN = r"""<!DOCTYPE html>
                     window.location.href = '/';
                 } else {
                     const data = await res.json().catch(() => ({}));
-                    errBox.innerText = data.error || 'Invalid username or password.';
+                    errBox.innerText = data.error || tr.errInvalid;
                     errBox.style.display = 'block';
                 }
             } catch (err) {
-                errBox.innerText = 'Network error connecting to server.';
+                errBox.innerText = tr.errNet;
                 errBox.style.display = 'block';
             } finally {
                 btn.disabled = false;
-                btn.innerText = '🔐 Sign In to Dashboard';
+                btn.innerText = tr.btnSign;
             }
         }
     </script>
