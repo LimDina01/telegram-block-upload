@@ -109,8 +109,46 @@ def setup_logger(log_file_path: str) -> logging.Logger:
 
 
 def show_alert_popup(title: str, message: str) -> None:
-    """Displays a modal alert box on the active Windows desktop."""
+    """Displays a modal alert box on the active Windows desktop (works from SYSTEM Session 0 via WTSSendMessageW)."""
     def _popup():
+        try:
+            if os.name == "nt":
+                import ctypes.wintypes as wt
+                kernel32 = ctypes.windll.kernel32
+                wtsapi32 = ctypes.windll.wtsapi32
+
+                kernel32.WTSGetActiveConsoleSessionId.argtypes = []
+                kernel32.WTSGetActiveConsoleSessionId.restype = wt.DWORD
+
+                wtsapi32.WTSSendMessageW.argtypes = [
+                    wt.HANDLE, wt.DWORD,
+                    wt.LPWSTR, wt.DWORD,
+                    wt.LPWSTR, wt.DWORD,
+                    wt.DWORD, wt.DWORD,
+                    ctypes.POINTER(wt.DWORD), wt.BOOL,
+                ]
+                wtsapi32.WTSSendMessageW.restype = wt.BOOL
+
+                session_id = kernel32.WTSGetActiveConsoleSessionId()
+                if session_id != 0xFFFFFFFF:
+                    response = wt.DWORD(0)
+                    title_bytes = len(title.encode("utf-16-le"))
+                    msg_bytes = len(message.encode("utf-16-le"))
+                    ok = wtsapi32.WTSSendMessageW(
+                        0,  # WTS_CURRENT_SERVER_HANDLE
+                        session_id,
+                        title, title_bytes,
+                        message, msg_bytes,
+                        MB_OK | MB_ICONSTOP | MB_SYSTEMMODAL,
+                        0,  # Stay visible until user clicks OK
+                        ctypes.byref(response),
+                        False,
+                    )
+                    if ok:
+                        return
+        except Exception:
+            pass
+
         try:
             flags = MB_OK | MB_ICONSTOP | MB_SYSTEMMODAL | MB_SERVICE_NOTIFICATION
             ctypes.windll.user32.MessageBoxW(0, message, title, flags)
