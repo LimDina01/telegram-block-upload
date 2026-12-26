@@ -771,6 +771,39 @@ class DLPWatchdog:
             )
             show_alert_popup(popup_title, popup_msg)
 
+    def _safe_get_open_files(self, proc: psutil.Process) -> List[str]:
+        """
+        Safely enumerates open file paths for a process on Windows.
+        Works around a psutil bug where a single C:\\$Extend\\$Deleted\\... handle
+        triggers WinError 5 inside isfile_strict() and aborts the entire open_files() call.
+        """
+        if os.name == "nt":
+            try:
+                import psutil._psutil_windows as cext
+                from psutil._pswindows import convert_dos_path
+                raw_paths = cext.proc_open_files(proc.pid)
+                result = []
+                for raw in raw_paths:
+                    low = raw.lower()
+                    if "$extend" in low and "$deleted" in low:
+                        continue
+                    try:
+                        dos_path = convert_dos_path(raw)
+                        if os.path.isfile(dos_path):
+                            result.append(dos_path)
+                    except Exception:
+                        continue
+                return result
+            except (psutil.AccessDenied, psutil.NoSuchProcess, PermissionError, ProcessLookupError):
+                return []
+            except Exception:
+                pass
+
+        try:
+            return [f.path for f in proc.open_files()]
+        except (psutil.AccessDenied, psutil.NoSuchProcess):
+            return []
+
     def scan_cycle(self):
         """Scans all running instances of target processes and their open handles."""
         current_open_handles = set()
@@ -782,19 +815,16 @@ class DLPWatchdog:
                     continue
 
                 pid = proc.pid
-                # Query open file handles for this target process
-                try:
-                    open_files = proc.open_files()
-                except (psutil.AccessDenied, psutil.NoSuchProcess):
-                    continue
+                # Query open file handles safely (immune to $Extend\$Deleted WinError 5)
+                open_paths = self._safe_get_open_files(proc)
 
-                for f in open_files:
-                    norm_p = os.path.normpath(f.path).lower()
+                for file_path in open_paths:
+                    norm_p = os.path.normpath(file_path).lower()
                     current_open_handles.add((pid, norm_p))
 
-                    violation_reason = self.is_violation(f.path, pid=pid)
+                    violation_reason = self.is_violation(file_path, pid=pid)
                     if violation_reason:
-                        self.handle_violation(proc, f.path, violation_reason)
+                        self.handle_violation(proc, file_path, violation_reason)
                         # Process was handled/killed, move to next process
                         break
 
