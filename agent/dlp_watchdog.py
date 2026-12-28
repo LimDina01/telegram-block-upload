@@ -914,15 +914,10 @@ class DLPWatchdog:
         self.identity_thread = threading.Thread(target=self._start_identity_bridge, daemon=True)
         self.identity_thread.start()
 
-        # Real-Time 0ms Kernel-File ETW Read Hook (catches even tiny <5ms .3dm/.stl reads)
+        # On-demand 0ms Kernel-File ETW Create Hook (only active while Telegram is running!)
         self.etw_monitor = None
-        if ETWFileMonitor is not None and self.action == "kill":
-            try:
-                mon = ETWFileMonitor(self._get_watched_pids, self._on_etw_file_read)
-                if mon.start():
-                    self.etw_monitor = mon
-            except Exception:
-                self.etw_monitor = None
+        self._last_target_seen_at = 0.0
+        self._etw_retry_after = 0.0
 
     def _get_interactive_username(self) -> str:
         """Resolves the active interactive desktop user (e.g. DOMAIN\\user) even when running as SYSTEM."""
@@ -1353,9 +1348,34 @@ class DLPWatchdog:
                 continue
 
         self.watched_pids = new_watched
+        self._sync_etw_state(bool(new_watched))
         # Clean up completed uploads whose file handles have now been closed
         if self.active_in_flight_uploads:
             self.active_in_flight_uploads.intersection_update(current_open_handles)
+
+    def _sync_etw_state(self, has_targets: bool):
+        """Starts Create-only ETW when Telegram opens, and stops it 5s after Telegram closes (0% idle CPU)."""
+        if ETWFileMonitor is None or self.action != "kill":
+            return
+        now = time.time()
+        if has_targets:
+            self._last_target_seen_at = now
+            if (self.etw_monitor is None or not self.etw_monitor.active) and now >= self._etw_retry_after:
+                try:
+                    mon = ETWFileMonitor(self._get_watched_pids, self._on_etw_file_read)
+                    if mon.start():
+                        self.etw_monitor = mon
+                    else:
+                        self._etw_retry_after = now + 60.0
+                except Exception:
+                    self._etw_retry_after = now + 60.0
+        else:
+            if self.etw_monitor and self.etw_monitor.active and (now - self._last_target_seen_at) > 5.0:
+                try:
+                    self.etw_monitor.stop()
+                except Exception:
+                    pass
+                self.etw_monitor = None
 
     def run(self):
         print("=" * 65)
@@ -1363,16 +1383,15 @@ class DLPWatchdog:
         print(f"  Target Processes: {list(self.target_processes)}")
         print(f"  Blocked 3D Formats: {len(self.blocked_extensions)} extensions")
         print(f"  Action on detection: {self.action.upper()}")
-        print(f"  Poll interval: {int(self.poll_interval * 1000)}ms")
-        etw_status = "ACTIVE (0ms Kernel-File Read Hook)" if (self.etw_monitor and self.etw_monitor.active) else "INACTIVE (Run as Admin/SYSTEM for 0ms hook)"
-        print(f"  Real-Time ETW Hook: {etw_status}")
+        print(f"  Poll interval: {int(self.poll_interval * 1000)}ms (250ms idle)")
+        print("  Real-Time ETW Hook: ON-DEMAND (Create-only while Telegram is open)")
         print("=" * 65)
         print("Monitoring... Press Ctrl+C to stop.")
 
         try:
             while True:
                 self.scan_cycle()
-                time.sleep(self.poll_interval)
+                time.sleep(self.poll_interval if self.watched_pids else 0.25)
         except KeyboardInterrupt:
             print("\n[INFO] DLP Watchdog stopped by user.")
         finally:

@@ -35,9 +35,7 @@ EVENT_CONTROL_CODE_DISABLE_PROVIDER = 0
 EVENT_CONTROL_CODE_ENABLE_PROVIDER = 1
 TRACE_LEVEL_INFORMATION = 4
 KERNEL_FILE_KEYWORD_CREATE = 0x0080
-KERNEL_FILE_KEYWORD_READ = 0x0100
 EVENT_ID_FILE_CREATE = 12
-EVENT_ID_FILE_READ = 15
 FILE_DIRECTORY_FILE = 0x00000001
 INVALID_PROCESSTRACE_HANDLE = 0xFFFFFFFFFFFFFFFF
 
@@ -235,7 +233,6 @@ class ETWFileMonitor:
         self.session_handle = ctypes.c_uint64(0)
         self._callback_ref = None
         self._thread: Optional[threading.Thread] = None
-        self._file_objects: Dict[int, str] = {}
 
         self.advapi32 = ctypes.windll.advapi32
         self._setup_prototypes()
@@ -279,9 +276,9 @@ class ETWFileMonitor:
         props.Wnode.ClientContext = 1
         props.LogFileMode = EVENT_TRACE_REAL_TIME_MODE | EVENT_TRACE_NO_PER_PROCESSOR_BUFFERING
         props.FlushTimer = 1
-        props.BufferSize = 64
-        props.MinimumBuffers = 4
-        props.MaximumBuffers = 16
+        props.BufferSize = 32
+        props.MinimumBuffers = 2
+        props.MaximumBuffers = 8
         props.LoggerNameOffset = prop_size
         return buf
 
@@ -304,54 +301,34 @@ class ETWFileMonitor:
     def _handle_event(self, record_ptr):
         try:
             rec = record_ptr.contents
-            evt_id = rec.EventHeader.EventDescriptor_Id
-            if evt_id != EVENT_ID_FILE_CREATE and evt_id != EVENT_ID_FILE_READ:
+            if rec.EventHeader.EventDescriptor_Id != EVENT_ID_FILE_CREATE:
                 return
             pid = rec.EventHeader.ProcessId
             watched = self.get_watched_pids()
             if pid not in watched:
                 return
 
-            ptr_size = ctypes.sizeof(ctypes.c_void_p)
-            ptr_ctype = ctypes.c_uint64 if ptr_size == 8 else ctypes.c_uint32
-
-            if evt_id == EVENT_ID_FILE_CREATE:
-                if not rec.UserData or rec.UserDataLength <= 34:
-                    return
-                # 64-bit FileIoCreate: 0..8 IrpPtr, 8..16 FileObject, 16..20 TTID, 20..24 CreateOptions, 32.. OpenPath
-                path_offset = (ptr_size * 2) + 16
-                opts_offset = (ptr_size * 2) + 4
-
-                create_opts = ctypes.c_uint32.from_address(rec.UserData + opts_offset).value
-                if create_opts & FILE_DIRECTORY_FILE:
-                    return
-
-                max_chars = (rec.UserDataLength - path_offset) // 2
-                if max_chars <= 2:
-                    return
-                raw_path = ctypes.wstring_at(rec.UserData + path_offset, max_chars).split("\x00", 1)[0]
-                if not raw_path:
-                    return
-
-                file_obj = ptr_ctype.from_address(rec.UserData + ptr_size).value
-                dos_path = self._device_to_dos_path(raw_path)
-                if len(self._file_objects) > 4096:
-                    self._file_objects.clear()
-                self._file_objects[file_obj] = dos_path
-                # Fire immediately on Create too so RAM-cached (FastIoRead) small .3dm/.stl files are never missed!
-                self.on_file_open(pid, dos_path)
+            if not rec.UserData or rec.UserDataLength <= 34:
                 return
 
-            if evt_id == EVENT_ID_FILE_READ:
-                # 64-bit FileIoRead: 0..8 Offset, 8..16 IrpPtr, 16..24 FileObject, 24..32 FileKey, 32..36 TTID, 36..40 IoSize
-                min_len = 8 + (ptr_size * 3)
-                if not rec.UserData or rec.UserDataLength < min_len:
-                    return
-                file_obj = ptr_ctype.from_address(rec.UserData + 8 + ptr_size).value
-                file_key = ptr_ctype.from_address(rec.UserData + 8 + (ptr_size * 2)).value
-                dos_path = self._file_objects.get(file_obj) or self._file_objects.get(file_key)
-                if dos_path:
-                    self.on_file_open(pid, dos_path)
+            # 64-bit FileIoCreate: 0..8 IrpPtr, 8..16 FileObject, 16..20 TTID, 20..24 CreateOptions, 32.. OpenPath
+            ptr_size = ctypes.sizeof(ctypes.c_void_p)
+            path_offset = (ptr_size * 2) + 16
+            opts_offset = (ptr_size * 2) + 4
+
+            create_opts = ctypes.c_uint32.from_address(rec.UserData + opts_offset).value
+            if create_opts & FILE_DIRECTORY_FILE:
+                return
+
+            max_chars = (rec.UserDataLength - path_offset) // 2
+            if max_chars <= 2:
+                return
+            raw_path = ctypes.wstring_at(rec.UserData + path_offset, max_chars).split("\x00", 1)[0]
+            if not raw_path:
+                return
+
+            dos_path = self._device_to_dos_path(raw_path)
+            self.on_file_open(pid, dos_path)
         except Exception:
             pass
 
@@ -378,7 +355,7 @@ class ETWFileMonitor:
             ctypes.byref(prov_guid),
             EVENT_CONTROL_CODE_ENABLE_PROVIDER,
             TRACE_LEVEL_INFORMATION,
-            KERNEL_FILE_KEYWORD_CREATE | KERNEL_FILE_KEYWORD_READ,
+            KERNEL_FILE_KEYWORD_CREATE,
             0,
             0,
             None,
@@ -407,10 +384,10 @@ class ETWFileMonitor:
         return True
 
     def _flush_loop(self):
-        """Flushes ETW kernel buffers every 15ms so CreateFile/ReadFile callbacks fire immediately."""
+        """Flushes ETW kernel buffers every 25ms so CreateFile callbacks fire immediately."""
         flush_buf = self._alloc_properties()
         while self.running:
-            time.sleep(0.015)
+            time.sleep(0.025)
             try:
                 self.advapi32.ControlTraceW(
                     self.session_handle, None, ctypes.byref(flush_buf), EVENT_TRACE_CONTROL_FLUSH
