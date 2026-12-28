@@ -117,6 +117,114 @@ def setup_logger(log_file_path: str) -> logging.Logger:
     return logger
 
 
+def _get_process_session_id(pid: int) -> Optional[int]:
+    """Returns the Windows Terminal Services session ID owning `pid` (Console or RDP)."""
+    if os.name != "nt" or not pid or pid <= 0:
+        return None
+    try:
+        import ctypes.wintypes as wt
+        sid = wt.DWORD(0)
+        kernel32 = ctypes.windll.kernel32
+        kernel32.ProcessIdToSessionId.argtypes = [wt.DWORD, ctypes.POINTER(wt.DWORD)]
+        kernel32.ProcessIdToSessionId.restype = wt.BOOL
+        if kernel32.ProcessIdToSessionId(int(pid), ctypes.byref(sid)):
+            return int(sid.value)
+    except Exception:
+        pass
+    return None
+
+
+def _get_active_user_session_id(preferred_session_id: Optional[int] = None) -> Optional[int]:
+    """
+    Resolves the active user desktop Session ID cleanly across physical console,
+    Windows 10/11 VMs, and RDP sessions (where Console session != active RDP session).
+    """
+    if os.name != "nt":
+        return None
+    if preferred_session_id is not None and preferred_session_id > 0:
+        return preferred_session_id
+
+    import ctypes.wintypes as wt
+    try:
+        class WTS_SESSION_INFOW(ctypes.Structure):
+            _fields_ = [
+                ("SessionId", wt.DWORD),
+                ("pWinStationName", wt.LPWSTR),
+                ("State", ctypes.c_int),
+            ]
+
+        wtsapi32 = ctypes.windll.wtsapi32
+        wtsapi32.WTSEnumerateSessionsW.argtypes = [
+            wt.HANDLE, wt.DWORD, wt.DWORD,
+            ctypes.POINTER(ctypes.POINTER(WTS_SESSION_INFOW)),
+            ctypes.POINTER(wt.DWORD),
+        ]
+        wtsapi32.WTSEnumerateSessionsW.restype = wt.BOOL
+        wtsapi32.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+
+        p_sessions = ctypes.POINTER(WTS_SESSION_INFOW)()
+        count = wt.DWORD(0)
+        if wtsapi32.WTSEnumerateSessionsW(0, 0, 1, ctypes.byref(p_sessions), ctypes.byref(count)):
+            try:
+                WTSActive = 0
+                for i in range(count.value):
+                    s = p_sessions[i]
+                    if s.State == WTSActive and s.SessionId > 0:
+                        return int(s.SessionId)
+            finally:
+                wtsapi32.WTSFreeMemory(p_sessions)
+    except Exception:
+        pass
+
+    try:
+        kernel32 = ctypes.windll.kernel32
+        kernel32.WTSGetActiveConsoleSessionId.argtypes = []
+        kernel32.WTSGetActiveConsoleSessionId.restype = wt.DWORD
+        sid = kernel32.WTSGetActiveConsoleSessionId()
+        if sid != 0xFFFFFFFF and sid > 0:
+            return int(sid)
+    except Exception:
+        pass
+    return None
+
+
+def _wts_send_popup(title: str, message: str, session_id: Optional[int] = None) -> bool:
+    """Fallback native Windows Service -> Desktop popup via WTSSendMessageW (works on Console & RDP)."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes.wintypes as wt
+        sid = _get_active_user_session_id(session_id)
+        if sid is None:
+            return False
+        wtsapi32 = ctypes.windll.wtsapi32
+        wtsapi32.WTSSendMessageW.argtypes = [
+            wt.HANDLE, wt.DWORD,
+            wt.LPWSTR, wt.DWORD,
+            wt.LPWSTR, wt.DWORD,
+            wt.DWORD, wt.DWORD,
+            ctypes.POINTER(wt.DWORD), wt.BOOL,
+        ]
+        wtsapi32.WTSSendMessageW.restype = wt.BOOL
+        response = wt.DWORD(0)
+        title_bytes = len(title.encode("utf-16-le"))
+        msg_bytes = len(message.encode("utf-16-le"))
+        return bool(
+            wtsapi32.WTSSendMessageW(
+                0,
+                sid,
+                title, title_bytes,
+                message, msg_bytes,
+                MB_OK | MB_ICONSTOP | MB_SYSTEMMODAL,
+                0,
+                ctypes.byref(response),
+                False,
+            )
+        )
+    except Exception:
+        return False
+
+
 def show_alert_popup(
     title: str,
     message: str,
@@ -125,6 +233,7 @@ def show_alert_popup(
     file_name: str = "",
     reason: str = "",
     summary_text: str = "",
+    target_session_id: Optional[int] = None,
 ) -> None:
     """Displays a centered, topmost light-theme WPF alert card on the active Windows desktop."""
     def _popup():
@@ -246,7 +355,15 @@ def show_alert_popup(
                     "System32", "WindowsPowerShell", "v1.0", "powershell.exe"
                 )
                 cmd = f'"{ps_exe}" -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {enc}'
-                if _launch_in_active_user_session(ps_exe, cmd_line=cmd, hide_window=True):
+                if _launch_in_active_user_session(
+                    ps_exe,
+                    cmd_line=cmd,
+                    hide_window=True,
+                    session_id=target_session_id,
+                    verify_alive_ms=1500,
+                ):
+                    return
+                if _wts_send_popup(title, message, session_id=target_session_id):
                     return
         except Exception:
             pass
@@ -254,7 +371,7 @@ def show_alert_popup(
         try:
             MB_SETFOREGROUND = 0x00010000
             MB_TOPMOST = 0x00040000
-            flags = MB_OK | MB_ICONSTOP | MB_SYSTEMMODAL | MB_SETFOREGROUND | MB_TOPMOST
+            flags = MB_OK | MB_ICONSTOP | MB_SYSTEMMODAL | MB_SETFOREGROUND | MB_TOPMOST | MB_SERVICE_NOTIFICATION
             ctypes.windll.user32.MessageBoxW(0, message, title, flags)
         except Exception as e:
             print(f"[ERROR] Failed to show Windows popup: {e}", file=sys.stderr)
@@ -529,12 +646,16 @@ def protect_current_process():
         pass
 
 
-def _launch_in_active_user_session(exe_path: str, cmd_line: Optional[str] = None, hide_window: bool = False) -> bool:
+def _launch_in_active_user_session(
+    exe_path: str,
+    cmd_line: Optional[str] = None,
+    hide_window: bool = False,
+    session_id: Optional[int] = None,
+    verify_alive_ms: int = 0,
+) -> bool:
     """
     Launches a GUI application in the active interactive user's desktop session
-    (e.g. Session 1) when this watchdog is running under NT AUTHORITY\\SYSTEM (Session 0).
-    Uses WTSQueryUserToken + CreateEnvironmentBlock + CreateProcessAsUserW so the app
-    opens visibly on the user's desktop with their own USERPROFILE/APPDATA.
+    (Console OR RDP session) when this watchdog runs under NT AUTHORITY\\SYSTEM (Session 0).
     """
     if os.name != "nt":
         return False
@@ -576,10 +697,12 @@ def _launch_in_active_user_session(exe_path: str, cmd_line: Optional[str] = None
     advapi32 = ctypes.windll.advapi32
     userenv = ctypes.windll.userenv
 
-    kernel32.WTSGetActiveConsoleSessionId.argtypes = []
-    kernel32.WTSGetActiveConsoleSessionId.restype = ctypes.wintypes.DWORD
     kernel32.CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
     kernel32.CloseHandle.restype = ctypes.wintypes.BOOL
+    kernel32.WaitForSingleObject.argtypes = [ctypes.wintypes.HANDLE, ctypes.wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = ctypes.wintypes.DWORD
+    kernel32.GetExitCodeProcess.argtypes = [ctypes.wintypes.HANDLE, ctypes.POINTER(ctypes.wintypes.DWORD)]
+    kernel32.GetExitCodeProcess.restype = ctypes.wintypes.BOOL
 
     wtsapi32.WTSQueryUserToken.argtypes = [ctypes.wintypes.DWORD, ctypes.POINTER(ctypes.wintypes.HANDLE)]
     wtsapi32.WTSQueryUserToken.restype = ctypes.wintypes.BOOL
@@ -624,18 +747,18 @@ def _launch_in_active_user_session(exe_path: str, cmd_line: Optional[str] = None
     pi = PROCESS_INFORMATION()
 
     try:
-        session_id = kernel32.WTSGetActiveConsoleSessionId()
-        if session_id == 0xFFFFFFFF:
+        sid = _get_active_user_session_id(session_id)
+        if sid is None:
             return False
 
-        if not wtsapi32.WTSQueryUserToken(session_id, ctypes.byref(user_token)):
+        if not wtsapi32.WTSQueryUserToken(sid, ctypes.byref(user_token)):
             return False
 
         MAXIMUM_ALLOWED = 0x02000000
-        SecurityIdentification = 2
+        SecurityImpersonation = 2
         TokenPrimary = 1
         if not advapi32.DuplicateTokenEx(
-            user_token, MAXIMUM_ALLOWED, None, SecurityIdentification, TokenPrimary, ctypes.byref(primary_token)
+            user_token, MAXIMUM_ALLOWED, None, SecurityImpersonation, TokenPrimary, ctypes.byref(primary_token)
         ):
             return False
 
@@ -667,7 +790,17 @@ def _launch_in_active_user_session(exe_path: str, cmd_line: Optional[str] = None
             ctypes.byref(si),
             ctypes.byref(pi),
         )
-        return bool(ok)
+        if not ok:
+            return False
+
+        if verify_alive_ms > 0 and pi.hProcess:
+            wait_res = kernel32.WaitForSingleObject(pi.hProcess, verify_alive_ms)
+            if wait_res == 0:  # Exited quickly: only count success if exit code == 0
+                exit_code = ctypes.wintypes.DWORD(1)
+                kernel32.GetExitCodeProcess(pi.hProcess, ctypes.byref(exit_code))
+                return exit_code.value == 0
+
+        return True
     except Exception:
         return False
     finally:
@@ -683,18 +816,33 @@ def _launch_in_active_user_session(exe_path: str, cmd_line: Optional[str] = None
             kernel32.CloseHandle(user_token)
 
 
-def relaunch_application(exe_path: str, delay: float = 1.5) -> None:
+def relaunch_application(exe_path: str, delay: float = 1.5, target_session_id: Optional[int] = None) -> None:
     """
     Relaunches the application on the active user's desktop after a brief delay.
-    When running as NT AUTHORITY\\SYSTEM (Session 0), uses CreateProcessAsUserW into
-    the active console session (Session 1) so the window appears on the user's desktop.
+    Supports both normal Telegram Desktop and Microsoft Store (WindowsApps) Telegram
+    across Console and RDP sessions on Windows 10/11.
     """
     def _worker():
         time.sleep(delay)
-        if not exe_path or not os.path.isfile(exe_path):
+        if not exe_path:
+            return
+        exe_lower = exe_path.lower()
+        explorer_exe = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "explorer.exe")
+
+        # Handle Microsoft Store (WindowsApps) Telegram / WhatsApp cleanly
+        if "windowsapps" in exe_lower and "telegram" in exe_lower:
+            if _launch_in_active_user_session(explorer_exe, cmd_line=f'"{explorer_exe}" tg:', session_id=target_session_id):
+                return
+            try:
+                subprocess.Popen(["explorer.exe", "tg:"])
+                return
+            except Exception:
+                pass
+
+        if not os.path.isfile(exe_path):
             return
         # 1. Preferred when running as SYSTEM (Session 0): spawn directly into user's desktop session
-        if _launch_in_active_user_session(exe_path):
+        if _launch_in_active_user_session(exe_path, cmd_line=f'"{exe_path}"', session_id=target_session_id):
             return
         try:
             # 2. Fallback for normal interactive user sessions: explorer.exe
@@ -956,6 +1104,7 @@ class DLPWatchdog:
     def handle_violation(self, proc: psutil.Process, file_path: str, reason: str):
         pid = proc.pid
         name = proc.name()
+        target_session_id = _get_process_session_id(pid)
         try:
             exe_path = proc.exe()
         except Exception:
@@ -1002,8 +1151,10 @@ class DLPWatchdog:
             try:
                 proc.kill()
                 self.logger.info(f'"event": "PROCESS_TERMINATED", "pid": {pid}, "process": "{name}"')
-                if self.auto_relaunch and exe_path and exe_path != "N/A" and os.path.isfile(exe_path):
-                    relaunch_application(exe_path, delay=self.relaunch_delay)
+                if self.auto_relaunch and exe_path and exe_path != "N/A" and (
+                    "windowsapps" in exe_path.lower() or os.path.isfile(exe_path)
+                ):
+                    relaunch_application(exe_path, delay=self.relaunch_delay, target_session_id=target_session_id)
             except Exception as e:
                 self.logger.error(f'"event": "TERMINATION_FAILED", "pid": {pid}, "error": "{str(e)}"')
 
@@ -1030,6 +1181,7 @@ class DLPWatchdog:
                 file_name=os.path.basename(file_path),
                 reason=reason,
                 summary_text=f"Company policy prohibits sharing proprietary 3D assets or archives. {action_desc}",
+                target_session_id=target_session_id,
             )
 
     def _safe_get_open_files(self, proc: psutil.Process) -> List[str]:
