@@ -37,6 +37,9 @@
     ".3ds",
     ".3dm",
     ".stl",
+    ".slc",
+    ".3mf",
+    ".mesh",
     ".glb",
     ".gltf",
     ".dae",
@@ -53,11 +56,19 @@
     ".rar",
     ".7z",
     ".tar",
-    ".gz"
+    ".gz",
+    ".xz",
+    ".bz2",
+    ".cab",
+    ".iso"
   ],
   "magic_signatures": [
     {
-      "name": "Rhino 3D Model",
+      "name": "Rhino 3D Model (.3dm)",
+      "hex_prefix": "33442047656F6D65747279"
+    },
+    {
+      "name": "Rhino 3D Model (Legacy)",
       "hex_prefix": "3344204D6F64656C"
     },
     {
@@ -69,11 +80,23 @@
       "hex_prefix": "4B617964617261204642582042696E617279"
     },
     {
+      "name": "FBX ASCII 3D",
+      "hex_prefix": "3B20464258"
+    },
+    {
       "name": "glTF Binary 3D",
       "hex_prefix": "676C5446"
     },
     {
-      "name": "ZIP Archive (potential 3D bundle)",
+      "name": "Ogre 3D Mesh",
+      "hex_prefix": "5B4D65736853657269616C697A6572"
+    },
+    {
+      "name": "Windows Executable (EXE/DLL)",
+      "hex_prefix": "4D5A"
+    },
+    {
+      "name": "ZIP / 3MF Archive",
       "hex_prefix": "504B0304"
     },
     {
@@ -83,6 +106,18 @@
     {
       "name": "RAR Archive",
       "hex_prefix": "526172211A07"
+    },
+    {
+      "name": "GZIP Archive",
+      "hex_prefix": "1F8B08"
+    },
+    {
+      "name": "XZ Archive",
+      "hex_prefix": "FD377A585A00"
+    },
+    {
+      "name": "BZIP2 Archive",
+      "hex_prefix": "425A68"
     }
   ],
   "sensitive_directories": [],

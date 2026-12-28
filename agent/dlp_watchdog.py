@@ -14,6 +14,8 @@ import os
 import sys
 import time
 import json
+import struct
+import zipfile
 import socket
 import logging
 import hashlib
@@ -41,18 +43,25 @@ DEFAULT_CONFIG = {
     "blocked_extensions": [
         ".fbx", ".obj", ".blend", ".max", ".mb", ".ma", ".c4d",
         ".ztl", ".zpr", ".step", ".stp", ".iges", ".igs", ".3ds", ".3dm",
-        ".stl", ".glb", ".gltf", ".dae", ".ply", ".abc", ".usd",
-        ".zip", ".rar", ".7z", ".tar", ".gz"
+        ".stl", ".slc", ".3mf", ".mesh", ".glb", ".gltf", ".dae", ".ply", ".abc", ".usd",
+        ".usda", ".usdc", ".usdz", ".bvh", ".dwg", ".dxf",
+        ".zip", ".rar", ".7z", ".tar", ".gz", ".xz", ".bz2", ".cab", ".iso"
     ],
     "magic_signatures": [
-        {"name": "Rhino 3D Model", "hex_prefix": "3344204D6F64656C"},
+        {"name": "Rhino 3D Model (.3dm)", "hex_prefix": "33442047656F6D65747279"},
+        {"name": "Rhino 3D Model (Legacy)", "hex_prefix": "3344204D6F64656C"},
         {"name": "Blender 3D Project", "hex_prefix": "424C454E444552"},
         {"name": "Kaydara FBX Binary", "hex_prefix": "4B617964617261204642582042696E617279"},
+        {"name": "FBX ASCII 3D", "hex_prefix": "3B20464258"},
         {"name": "glTF Binary 3D", "hex_prefix": "676C5446"},
+        {"name": "Ogre 3D Mesh", "hex_prefix": "5B4D65736853657269616C697A6572"},
         {"name": "Windows Executable (EXE/DLL)", "hex_prefix": "4D5A"},
-        {"name": "ZIP Archive", "hex_prefix": "504B0304"},
+        {"name": "ZIP / 3MF Archive", "hex_prefix": "504B0304"},
         {"name": "7-Zip Archive", "hex_prefix": "377ABCAF271C"},
-        {"name": "RAR Archive", "hex_prefix": "526172211A07"}
+        {"name": "RAR Archive", "hex_prefix": "526172211A07"},
+        {"name": "GZIP Archive", "hex_prefix": "1F8B08"},
+        {"name": "XZ Archive", "hex_prefix": "FD377A585A00"},
+        {"name": "BZIP2 Archive", "hex_prefix": "425A68"}
     ],
     "sensitive_directories": [],
     "action": "kill",
@@ -286,6 +295,101 @@ def check_magic_signature(file_path: str, magic_signatures: List[Dict[str, str]]
         target_hex = sig.get("hex_prefix", "").upper()
         if target_hex and hex_header.startswith(target_hex):
             return sig.get("name", "Unknown 3D / Archive format")
+    return None
+
+
+STRICT_IMAGE_PDF_HEADERS = {
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+    ".gif": (b"GIF87a", b"GIF89a"),
+}
+
+OFFICE_OPENXML_FOLDERS = {
+    ".docx": "word/",
+    ".xlsx": "xl/",
+    ".pptx": "ppt/",
+}
+
+
+def verify_allowed_file_content(file_path: str, ext: str, blocked_extensions: set) -> Optional[str]:
+    """
+    Validates that an allowed-extension file actually matches its genuine format.
+    Stops employees from bypassing extension blocks by renaming .stl, .slc, .obj,
+    .mesh, .3dm, .3mf, .fbx, or archives to .png/.jpg/.pdf/.docx/.txt.
+    """
+    try:
+        file_size = os.path.getsize(file_path)
+        if file_size == 0:
+            return None
+        with open(file_path, "rb") as f:
+            sample = f.read(4096)
+    except Exception:
+        return None
+
+    if not sample:
+        return None
+
+    # 1. Strict magic-byte check for images & PDF
+    if ext in STRICT_IMAGE_PDF_HEADERS:
+        if not any(sample.startswith(prefix) for prefix in STRICT_IMAGE_PDF_HEADERS[ext]):
+            return f"Disguised or invalid {ext} file (binary header mismatch)"
+        return None
+
+    if ext == ".webp":
+        if not (len(sample) >= 12 and sample[:4] == b"RIFF" and sample[8:12] == b"WEBP"):
+            return "Disguised or invalid .webp file (binary header mismatch)"
+        return None
+
+    if ext == ".pdf":
+        if b"%PDF-" not in sample[:32]:
+            return "Disguised or invalid .pdf file (missing %PDF- header)"
+        return None
+
+    # 2. Modern Office Open XML (.docx, .xlsx, .pptx)
+    if ext in OFFICE_OPENXML_FOLDERS:
+        # Encrypted Office documents use OLE2 Compound File format
+        if sample.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+            return None
+        if not sample.startswith(b"PK\x03\x04"):
+            return f"Disguised or invalid {ext} file (not a valid Office document)"
+        required_folder = OFFICE_OPENXML_FOLDERS[ext]
+        try:
+            with zipfile.ZipFile(file_path, "r") as zf:
+                names = zf.namelist()
+                has_ct = "[Content_Types].xml" in names
+                has_office_dir = any(n.lower().startswith(required_folder) for n in names)
+                if not (has_ct and has_office_dir):
+                    return f"Disguised archive or 3D container renamed to {ext}"
+                for entry in names:
+                    el = entry.lower()
+                    if el == "3d/3dmodel.model" or any(el.endswith(be) for be in blocked_extensions):
+                        return f"Blocked 3D/archive asset hidden inside {ext}: {entry}"
+        except Exception:
+            return f"Corrupt or disguised archive renamed to {ext}"
+        return None
+
+    # 3. Text / CSV: block binary 3D files (STL/SLC/Mesh) & ASCII 3D formats (OBJ/ASCII STL)
+    if ext in (".txt", ".csv"):
+        # Binary STL exact size check: 80-byte header + 4-byte uint32 count + 50 bytes/triangle
+        if file_size >= 84 and len(sample) >= 84:
+            tri_count = struct.unpack("<I", sample[80:84])[0]
+            if tri_count > 0 and file_size == 84 + (50 * tri_count):
+                return f"Disguised Binary STL 3D model renamed to {ext}"
+
+        has_utf16_bom = sample.startswith(b"\xff\xfe") or sample.startswith(b"\xfe\xff")
+        if not has_utf16_bom and b"\x00" in sample[:512]:
+            return f"Disguised binary payload (potential 3D/archive file) renamed to {ext}"
+
+        text_low = sample.decode("utf-8", errors="ignore").lower().lstrip()
+        if text_low.startswith("solid ") and ("facet normal" in text_low or "outer loop" in text_low or "vertex " in text_low):
+            return f"Disguised ASCII STL 3D model renamed to {ext}"
+        lines = text_low.splitlines()
+        has_v = any(ln.startswith("v ") for ln in lines)
+        has_obj_geom = any(ln.startswith(("f ", "vn ", "vt ", "mtllib ", "usemtl ")) for ln in lines)
+        if has_v and has_obj_geom:
+            return f"Disguised Wavefront OBJ 3D model renamed to {ext}"
+
     return None
 
 
@@ -832,10 +936,20 @@ class DLPWatchdog:
             if ext in self.blocked_extensions:
                 return f"Blocked 3D/Archive extension: {ext}"
 
-        # 6. Magic Header check (catches disguised files, e.g. model.fbx -> notes.txt or photo.jpg)
+        # 6. Magic Header check (catches known 3D/archive headers disguised as .jpg/.txt/.pdf)
         matched_sig = check_magic_signature(file_path, self.magic_signatures)
         if matched_sig:
+            # Allow genuine Office Open XML documents (.docx/.xlsx/.pptx) which use PK\x03\x04
+            if ext in OFFICE_OPENXML_FOLDERS and "zip" in matched_sig.lower():
+                return verify_allowed_file_content(file_path, ext, self.blocked_extensions)
             return f"Detected 3D binary signature: {matched_sig}"
+
+        # 7. Strict Allowlist Content Validation (catches headerless 3D formats like
+        #    Binary STL, SLC, OBJ, Mesh renamed to .png, .jpg, .pdf, .docx, or .txt)
+        if self.mode == "whitelist" and ext in self.allowed_extensions:
+            spoof_reason = verify_allowed_file_content(file_path, ext, self.blocked_extensions)
+            if spoof_reason:
+                return spoof_reason
 
         return None
 

@@ -138,6 +138,76 @@ def test_dlp_detection():
     assert reason2 is not None and ".fbx" in reason2, f"Expected second upload to be blocked, got: {reason2}"
     print(f" -> PASSED: Handle closed & pass consumed! Second upload attempt blocked: {reason2}")
 
+    print("[TEST 11] Testing ALL 3D Dept Formats (3dm, stl, slc, 3mf, obj, fbx, mesh) & Archives...")
+    import struct, zipfile
+    for ext_name in [".3dm", ".stl", ".slc", ".3mf", ".obj", ".fbx", ".mesh", ".zip", ".rar", ".7z"]:
+        p = os.path.join(test_dir, f"asset{ext_name}")
+        with open(p, "wb") as f:
+            f.write(b"dummy content")
+        r = watchdog.is_violation(p)
+        assert r is not None, f"Expected {ext_name} to be blocked!"
+        os.remove(p)
+    print(" -> PASSED: All 7 3D formats and archives blocked!")
+
+    print("[TEST 12] Testing STRICT ANTI-SPOOFING & Genuine Allowed Files...")
+    # A. Binary STL disguised as .png and .txt (1 triangle = 84 + 50 = 134 bytes)
+    stl_bin = (b"STL Binary Export".ljust(80, b"\x00")) + struct.pack("<I", 1) + (b"\x01" * 50)
+    fake_png = os.path.join(test_dir, "stl_as_image.png")
+    fake_txt_stl = os.path.join(test_dir, "stl_as_notes.txt")
+    with open(fake_png, "wb") as f:
+        f.write(stl_bin)
+    with open(fake_txt_stl, "wb") as f:
+        f.write(stl_bin)
+    assert watchdog.is_violation(fake_png) is not None, "Expected Binary STL as .png to block!"
+    assert watchdog.is_violation(fake_txt_stl) is not None, "Expected Binary STL as .txt to block!"
+
+    # B. Wavefront OBJ disguised as .txt
+    fake_obj_txt = os.path.join(test_dir, "obj_as_notes.txt")
+    with open(fake_obj_txt, "w", encoding="utf-8") as f:
+        f.write("mtllib hero.mtl\nv 0.1 0.2 0.3\nf 1 2 3\n")
+    assert watchdog.is_violation(fake_obj_txt) is not None, "Expected OBJ as .txt to block!"
+
+    # C. Modern Rhino .3dm ("3D Geometry File Format") disguised as .jpg
+    fake_3dm_jpg = os.path.join(test_dir, "rhino_as_photo.jpg")
+    with open(fake_3dm_jpg, "wb") as f:
+        f.write(b"3D Geometry File Format 7.0\x00\x01")
+    assert watchdog.is_violation(fake_3dm_jpg) is not None, "Expected Rhino 3DM as .jpg to block!"
+
+    # D. .3mf disguised as .docx + hidden .stl inside .docx
+    fake_3mf_docx = os.path.join(test_dir, "model_as_word.docx")
+    with zipfile.ZipFile(fake_3mf_docx, "w") as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("3D/3dmodel.model", "<model/>")
+    assert watchdog.is_violation(fake_3mf_docx) is not None, "Expected .3mf as .docx to block!"
+
+    hidden_stl_docx = os.path.join(test_dir, "sneaky_embed.docx")
+    with zipfile.ZipFile(hidden_stl_docx, "w") as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("word/document.xml", "<w:document/>")
+        zf.writestr("word/embeddings/part.stl", "solid x\n")
+    assert watchdog.is_violation(hidden_stl_docx) is not None, "Expected .stl inside .docx to block!"
+
+    # E. Genuine allowed PNG, PDF, DOCX, XLSX must PASS!
+    real_png = os.path.join(test_dir, "real.png")
+    with open(real_png, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+    assert watchdog.is_violation(real_png) is None, "Real PNG should pass!"
+
+    real_pdf = os.path.join(test_dir, "real.pdf")
+    with open(real_pdf, "wb") as f:
+        f.write(b"%PDF-1.7\n1 0 obj")
+    assert watchdog.is_violation(real_pdf) is None, "Real PDF should pass!"
+
+    real_docx = os.path.join(test_dir, "real.docx")
+    with zipfile.ZipFile(real_docx, "w") as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("word/document.xml", "<w:document/>")
+    assert watchdog.is_violation(real_docx) is None, "Real DOCX should pass!"
+
+    for fp in [fake_png, fake_txt_stl, fake_obj_txt, fake_3dm_jpg, fake_3mf_docx, hidden_stl_docx, real_png, real_pdf, real_docx]:
+        os.remove(fp)
+    print(" -> PASSED: Strict anti-spoofing blocks disguised 3D files & allows genuine docs!")
+
     print("\n[SUCCESS] All DLP detection tests passed perfectly!\n")
 
     # Clean up test files
