@@ -37,6 +37,9 @@ TRACE_LEVEL_INFORMATION = 4
 KERNEL_FILE_KEYWORD_CREATE = 0x0080
 EVENT_ID_FILE_CREATE = 12
 FILE_DIRECTORY_FILE = 0x00000001
+# High 8 bits of CreateOptions = NT CreateDisposition:
+# 0=SUPERSEDE, 1=OPEN(existing), 2=CREATE(new), 3=OPEN_IF, 4=OVERWRITE, 5=OVERWRITE_IF
+DOWNLOAD_CREATE_DISPOSITIONS = {0, 2, 4, 5}
 INVALID_PROCESSTRACE_HANDLE = 0xFFFFFFFFFFFFFFFF
 
 # {EDD08927-9CC4-4E65-B970-C2560FB5C289} Microsoft-Windows-Kernel-File
@@ -223,9 +226,11 @@ class ETWFileMonitor:
         self,
         get_watched_pids: Callable[[], Set[int]],
         on_file_open: Callable[[int, str], None],
+        on_file_create_write: Optional[Callable[[int, str], None]] = None,
     ):
         self.get_watched_pids = get_watched_pids
         self.on_file_open = on_file_open
+        self.on_file_create_write = on_file_create_write
         self.device_map = build_device_drive_map()
         self.running = False
         self.active = False
@@ -320,6 +325,8 @@ class ETWFileMonitor:
             if create_opts & FILE_DIRECTORY_FILE:
                 return
 
+            disposition = (create_opts >> 24) & 0xFF
+
             max_chars = (rec.UserDataLength - path_offset) // 2
             if max_chars <= 2:
                 return
@@ -328,6 +335,13 @@ class ETWFileMonitor:
                 return
 
             dos_path = self._device_to_dos_path(raw_path)
+
+            # File creation/overwrite (Save As / Download) -> never an upload!
+            if disposition in DOWNLOAD_CREATE_DISPOSITIONS or ".tdesktop" in dos_path.lower():
+                if self.on_file_create_write:
+                    self.on_file_create_write(pid, dos_path)
+                return
+
             self.on_file_open(pid, dos_path)
         except Exception:
             pass

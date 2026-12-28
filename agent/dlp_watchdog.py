@@ -909,6 +909,8 @@ class DLPWatchdog:
         self.watched_pids: Set[int] = set()
         self._kill_lock = threading.Lock()
         self._recent_killed_pids: Dict[int, float] = {}
+        self._recent_downloads_lock = threading.Lock()
+        self._recent_downloads: Dict[str, float] = {}  # norm_path_lower -> expires_at (15s TTL)
         self.policy_sync_thread = threading.Thread(target=self._policy_sync_worker, daemon=True)
         self.policy_sync_thread.start()
         self.identity_thread = threading.Thread(target=self._start_identity_bridge, daemon=True)
@@ -1003,11 +1005,17 @@ class DLPWatchdog:
         norm_path = os.path.normpath(file_path)
         norm_path_lower = norm_path.lower()
 
-        # 0. Check Active In-Flight Authorized Upload Sessions
-        # If this process handle was already authorized under an active pass, allow it to complete
-        # without interruption, even if uploading 2GB+ takes longer than the initial pass duration.
+        # 0. Check Active In-Flight Authorized Upload Sessions & Recent Telegram Downloads
         if pid is not None and (pid, norm_path_lower) in self.active_in_flight_uploads:
             return None
+
+        now_ts = time.time()
+        with self._recent_downloads_lock:
+            dl_exp = self._recent_downloads.get(norm_path_lower)
+            if dl_exp is not None:
+                if dl_exp > now_ts:
+                    return None
+                self._recent_downloads.pop(norm_path_lower, None)
 
         # 1. Ignore Windows OS, Program Files, Packages, System Apps, & Fonts
         if norm_path_lower.startswith("c:\\windows") or "\\windows\\" in norm_path_lower:
@@ -1239,6 +1247,23 @@ class DLPWatchdog:
     def _get_watched_pids(self) -> Set[int]:
         return self.watched_pids
 
+    def _on_etw_file_download(self, pid: int, file_path: str):
+        """Records a path created/overwritten by Telegram (Save As / Download) so post-download finalization is allowed."""
+        if not file_path:
+            return
+        norm_low = os.path.normpath(file_path).lower()
+        # Strip Telegram's temporary .tdesktop suffix so the renamed final file is also recognized as a download
+        td_idx = norm_low.find(".tdesktop")
+        final_low = norm_low[:td_idx] if td_idx > 0 else norm_low
+        exp = time.time() + 15.0
+        with self._recent_downloads_lock:
+            if len(self._recent_downloads) > 512:
+                now_ts = time.time()
+                self._recent_downloads = {k: v for k, v in self._recent_downloads.items() if v > now_ts}
+            self._recent_downloads[norm_low] = exp
+            if final_low:
+                self._recent_downloads[final_low] = exp
+
     def _on_etw_file_read(self, pid: int, file_path: str):
         """Real-time 0ms callback from Windows Kernel-File ETW when Telegram opens/reads a file."""
         if pid not in self.watched_pids:
@@ -1362,7 +1387,7 @@ class DLPWatchdog:
             self._last_target_seen_at = now
             if (self.etw_monitor is None or not self.etw_monitor.active) and now >= self._etw_retry_after:
                 try:
-                    mon = ETWFileMonitor(self._get_watched_pids, self._on_etw_file_read)
+                    mon = ETWFileMonitor(self._get_watched_pids, self._on_etw_file_read, self._on_etw_file_download)
                     if mon.start():
                         self.etw_monitor = mon
                     else:
