@@ -279,9 +279,9 @@ class ETWFileMonitor:
         props.Wnode.ClientContext = 1
         props.LogFileMode = EVENT_TRACE_REAL_TIME_MODE | EVENT_TRACE_NO_PER_PROCESSOR_BUFFERING
         props.FlushTimer = 1
-        props.BufferSize = 4
-        props.MinimumBuffers = 2
-        props.MaximumBuffers = 8
+        props.BufferSize = 64
+        props.MinimumBuffers = 4
+        props.MaximumBuffers = 16
         props.LoggerNameOffset = prop_size
         return buf
 
@@ -290,6 +290,15 @@ class ETWFileMonitor:
         for dev, drive in self.device_map.items():
             if low.startswith(dev):
                 return drive + raw_path[len(dev):]
+        # Network shares (SMB / Mapped Drives): \Device\Mup\server\share\file.3dm -> \\server\share\file.3dm
+        if low.startswith("\\device\\mup\\"):
+            return "\\\\" + raw_path[12:]
+        if low.startswith("\\device\\lanmanredirector\\"):
+            rest = raw_path[25:]
+            # Strip optional ;Z:00000000000xxxxx\ prefix
+            if rest.startswith(";") and "\\" in rest:
+                rest = rest.split("\\", 1)[1]
+            return "\\\\" + rest.lstrip("\\")
         return raw_path
 
     def _handle_event(self, record_ptr):
@@ -329,6 +338,8 @@ class ETWFileMonitor:
                 if len(self._file_objects) > 4096:
                     self._file_objects.clear()
                 self._file_objects[file_obj] = dos_path
+                # Fire immediately on Create too so RAM-cached (FastIoRead) small .3dm/.stl files are never missed!
+                self.on_file_open(pid, dos_path)
                 return
 
             if evt_id == EVENT_ID_FILE_READ:
@@ -396,10 +407,10 @@ class ETWFileMonitor:
         return True
 
     def _flush_loop(self):
-        """Flushes ETW kernel buffers every 25ms so CreateFile callbacks fire immediately."""
+        """Flushes ETW kernel buffers every 15ms so CreateFile/ReadFile callbacks fire immediately."""
         flush_buf = self._alloc_properties()
         while self.running:
-            time.sleep(0.025)
+            time.sleep(0.015)
             try:
                 self.advapi32.ControlTraceW(
                     self.session_handle, None, ctypes.byref(flush_buf), EVENT_TRACE_CONTROL_FLUSH

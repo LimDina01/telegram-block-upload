@@ -37,6 +37,17 @@ MB_ICONSTOP = 0x00000010
 MB_SYSTEMMODAL = 0x00001000
 MB_SERVICE_NOTIFICATION = 0x00200000
 
+# Windows Shell & OS runtime extensions ignored unless containing a disguised 3D/archive magic header
+SAFE_SYSTEM_EXTENSIONS = {
+    ".ini", ".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".ldb",
+    ".log", ".tmp", ".dll", ".exe", ".sys", ".mui", ".mun", ".pak", ".bin",
+    ".dat", ".etl", ".evtx", ".lnk", ".url", ".json", ".xml", ".yaml",
+    ".yml", ".cfg", ".conf", ".lock", ".ttf", ".otf", ".woff", ".woff2",
+    ".ico", ".cur", ".svg", ".css", ".js", ".html", ".htm", ".cat",
+    ".manifest", ".winmd", ".pri", ".xbf", ".resources", ".resx", ".pyc",
+    ".cache", ".idx", ".vdf", ".pma", ".crx", ".asar", ".crc", ".rhl",
+}
+
 # Embedded Default Configuration (Used if no external config.json is present)
 DEFAULT_CONFIG = {
     "mode": "whitelist",
@@ -1010,6 +1021,9 @@ class DLPWatchdog:
             return None
         if "\\appdata\\local\\packages\\" in norm_path_lower:
             return None
+        # Ignore NTFS Alternate Data Streams (e.g. :Zone.Identifier)
+        if len(norm_path_lower) > 2 and ":" in norm_path_lower[2:]:
+            return None
 
         # 2. Ignore Telegram's own internal app binaries, databases, and UI caches
         if "\\tdata" in norm_path_lower:
@@ -1017,7 +1031,9 @@ class DLPWatchdog:
         if "\\shadercache" in norm_path_lower:
             return None
         if "\\appdata\\local\\temp\\" in norm_path_lower:
-            return None
+            # Never ignore if user dragged a 3D model/archive out of WinRAR/7-Zip Temp!
+            if not any(norm_path_lower.endswith(e) for e in self.blocked_extensions):
+                return None
         if "\\appdata\\roaming\\microsoft\\" in norm_path_lower or "\\appdata\\local\\microsoft\\" in norm_path_lower:
             return None
 
@@ -1092,6 +1108,14 @@ class DLPWatchdog:
             matched_sig = check_magic_signature(file_path, self.magic_signatures)
             if matched_sig:
                 return f"Detected 3D binary signature in extensionless file: {matched_sig}"
+            return None
+
+        # 4b. Ignore Windows Shell / OS runtime metadata (desktop.ini, thumbs.db, .lnk, .dll, fonts, etc.)
+        # unless disguised with a 3D/archive binary magic header
+        if base_name in ("desktop.ini", "thumbs.db", "ehthumbs.db", "iconcache.db") or ext in SAFE_SYSTEM_EXTENSIONS:
+            matched_sig = check_magic_signature(file_path, self.magic_signatures)
+            if matched_sig:
+                return f"Detected 3D binary signature disguised as system file ({ext or base_name}): {matched_sig}"
             return None
 
         # 5. Extension Policy Check
@@ -1221,10 +1245,14 @@ class DLPWatchdog:
         return self.watched_pids
 
     def _on_etw_file_read(self, pid: int, file_path: str):
-        """Real-time 0ms callback from Windows Kernel-File ETW when Telegram reads a file."""
+        """Real-time 0ms callback from Windows Kernel-File ETW when Telegram opens/reads a file."""
         if pid not in self.watched_pids:
             return
-        if not file_path or not os.path.isfile(file_path):
+        if not file_path:
+            return
+        # Allow UNC network share paths even if SYSTEM lacks SMB stat() access
+        is_unc = file_path.startswith("\\\\")
+        if not is_unc and not os.path.isfile(file_path):
             return
         violation_reason = self.is_violation(file_path, pid=pid)
         if not violation_reason:
@@ -1238,8 +1266,8 @@ class DLPWatchdog:
     def _safe_get_open_files(self, proc: psutil.Process) -> List[str]:
         """
         Safely enumerates non-system open file paths for a process on Windows.
-        Pre-filters OS fonts/MUI/DLLs/$Extend/$Deleted/tdata before dos-path/stat syscalls
-        so scan_cycle completes in <10ms instead of >300ms.
+        Pre-filters OS fonts/MUI/DLLs/$Extend/$Deleted/tdata before dos-path/stat syscalls,
+        and converts network share paths (\\Device\\Mup\\...) to UNC paths.
         """
         if os.name == "nt":
             try:
@@ -1256,13 +1284,25 @@ class DLPWatchdog:
                         or "\\tdata" in low
                         or "\\shadercache" in low
                         or "\\appdata\\local\\packages\\" in low
-                        or "\\appdata\\local\\temp\\" in low
                         or "\\appdata\\roaming\\microsoft\\" in low
                         or "\\appdata\\local\\microsoft\\" in low
                         or low.endswith((".ttf", ".otf", ".mui", ".dll", ".exe", ".mun", ".dat", ".cache"))
                     ):
                         continue
                     try:
+                        if low.startswith("\\device\\mup\\"):
+                            dos_path = "\\\\" + raw[12:]
+                            if os.path.splitext(dos_path)[1]:
+                                result.append(dos_path)
+                            continue
+                        if low.startswith("\\device\\lanmanredirector\\"):
+                            rest = raw[25:]
+                            if rest.startswith(";") and "\\" in rest:
+                                rest = rest.split("\\", 1)[1]
+                            dos_path = "\\\\" + rest.lstrip("\\")
+                            if os.path.splitext(dos_path)[1]:
+                                result.append(dos_path)
+                            continue
                         dos_path = convert_dos_path(raw)
                         if os.path.isfile(dos_path):
                             result.append(dos_path)
