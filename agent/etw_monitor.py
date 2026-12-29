@@ -37,6 +37,9 @@ TRACE_LEVEL_INFORMATION = 4
 KERNEL_FILE_KEYWORD_CREATE = 0x0080
 EVENT_ID_FILE_CREATE = 12
 FILE_DIRECTORY_FILE = 0x00000001
+FILE_NON_DIRECTORY_FILE = 0x00000040
+FILE_OPEN_REPARSE_POINT = 0x00200000
+FILE_SHARE_DELETE = 0x00000004
 # High 8 bits of CreateOptions = NT CreateDisposition:
 # 0=SUPERSEDE, 1=OPEN(existing), 2=CREATE(new), 3=OPEN_IF, 4=OVERWRITE, 5=OVERWRITE_IF
 DOWNLOAD_CREATE_DISPOSITIONS = {0, 2, 4, 5}
@@ -313,18 +316,26 @@ class ETWFileMonitor:
             if pid not in watched:
                 return
 
-            if not rec.UserData or rec.UserDataLength <= 34:
-                return
-
-            # 64-bit FileIoCreate: 0..8 IrpPtr, 8..16 FileObject, 16..20 TTID, 20..24 CreateOptions, 32.. OpenPath
+            # Parse FileIoCreate UserData (handles both Version 0 and Version 1 layouts):
+            # v1 (Win10/11): Irp(ptr), FileObj(ptr), TTID(4), CreateOptions(4), FileAttr(4), ShareAccess(4), OpenPath
+            # v0 (legacy):   Irp(ptr), ThreadId(ptr), FileObj(ptr), CreateOptions(4), FileAttr(4), ShareAccess(4), OpenPath
             ptr_size = ctypes.sizeof(ctypes.c_void_p)
-            path_offset = (ptr_size * 2) + 16
-            opts_offset = (ptr_size * 2) + 4
+            version = rec.EventHeader.EventDescriptor_Version
+            if version == 0:
+                opts_offset = ptr_size * 3
+            else:
+                opts_offset = (ptr_size * 2) + 4
+            share_offset = opts_offset + 8
+            path_offset = opts_offset + 12
+
+            if not rec.UserData or rec.UserDataLength <= path_offset + 4:
+                return
 
             create_opts = ctypes.c_uint32.from_address(rec.UserData + opts_offset).value
             if create_opts & FILE_DIRECTORY_FILE:
                 return
 
+            share_access = ctypes.c_uint32.from_address(rec.UserData + share_offset).value
             disposition = (create_opts >> 24) & 0xFF
 
             max_chars = (rec.UserDataLength - path_offset) // 2
@@ -340,6 +351,18 @@ class ETWFileMonitor:
             if disposition in DOWNLOAD_CREATE_DISPOSITIONS or ".tdesktop" in dos_path.lower():
                 if self.on_file_create_write:
                     self.on_file_create_write(pid, dos_path)
+                return
+
+            # Ignore Windows Open File Dialog / Explorer / zipfldr.dll folder-browsing probes:
+            # - Shell icon/thumbnail/property probes set FILE_OPEN_REPARSE_POINT, omit
+            #   FILE_NON_DIRECTORY_FILE, or open with FILE_SHARE_DELETE (ShareAccess == 7).
+            # - Telegram Desktop (Qt QFile::open) opens selected/dropped files for upload with
+            #   FILE_NON_DIRECTORY_FILE set, no FILE_OPEN_REPARSE_POINT, and ShareAccess = READ|WRITE (3).
+            if create_opts & FILE_OPEN_REPARSE_POINT:
+                return
+            if not (create_opts & FILE_NON_DIRECTORY_FILE):
+                return
+            if share_access & FILE_SHARE_DELETE:
                 return
 
             self.on_file_open(pid, dos_path)
