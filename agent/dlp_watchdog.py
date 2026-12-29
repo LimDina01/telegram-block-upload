@@ -903,11 +903,10 @@ class DLPWatchdog:
         # In-Memory Active Exemptions (Dynamic JIT Passes from Server)
         self.active_exemptions = []
         self.exemptions_lock = threading.Lock()
-        # In-Flight Authorized Upload Sessions: set of (pid, norm_path_lower)
-        # Keeps large uploads alive uninterrupted AND preserves a 60s grace window
-        # while the user sits on Telegram's "Send File" preview popup before clicking Send.
-        self.active_in_flight_uploads = set()
-        self._upload_grace_until: Dict[tuple, float] = {}
+        # In-Flight Authorized Upload Sessions: (pid, norm_path_lower) -> session state dict
+        # Tracks 2 stages: "PREVIEW_WAITING" (up to 60s before clicking Send) -> "SENDING" (active upload + 1.5s tail).
+        # Also locks (size, partial_sha256) so swapping/renaming a different file to the allowed filename is blocked.
+        self.active_in_flight_uploads: Dict[tuple, Dict[str, Any]] = {}
         self.watched_pids: Set[int] = set()
         self._kill_lock = threading.Lock()
         self._recent_killed_pids: Dict[int, float] = {}
@@ -1009,16 +1008,46 @@ class DLPWatchdog:
         norm_path_lower = norm_path.lower()
 
         # 0. Check Active In-Flight Authorized Upload Sessions & Active/Recent Telegram Downloads
+        now_ts = time.time()
         if pid is not None:
             key = (pid, norm_path_lower)
-            if key in self.active_in_flight_uploads:
-                # Refresh 60s grace window whenever Telegram re-opens/reads the authorized file
-                self._upload_grace_until[key] = time.time() + 60.0
-                return None
+            sess = self.active_in_flight_uploads.get(key)
+            if sess is not None:
+                # 0a. Verify file wasn't swapped/renamed to match the allowed filename!
+                try:
+                    cur_size = os.path.getsize(file_path)
+                    if cur_size != sess["size"]:
+                        self.active_in_flight_uploads.pop(key, None)
+                        return "File swapped or renamed after 1-Time Pass authorization (size mismatch)"
+                    if sess["hash"] != "UNKNOWN_ACCESS_LOCKED":
+                        cur_hash = calculate_partial_sha256(file_path)
+                        if cur_hash != "UNKNOWN_ACCESS_LOCKED" and cur_hash != sess["hash"]:
+                            self.active_in_flight_uploads.pop(key, None)
+                            return "File swapped or renamed after 1-Time Pass authorization (content mismatch)"
+                except Exception:
+                    pass
+
+                # 0b. Two-stage Preview -> Send transition:
+                # Wait in PREVIEW_WAITING until preview handle closes (saw_closed=True) or >0.5s elapses,
+                # then clicking Send transitions once to SENDING.
+                if sess["stage"] == "PREVIEW_WAITING":
+                    if sess["saw_closed"] or (now_ts - sess["opened_at"]) > 0.5:
+                        sess["stage"] = "SENDING"
+                        sess["sending_started_at"] = now_ts
+                        sess["sending_saw_closed"] = False
+                        sess["grace_until"] = now_ts + 1.5
+                    return None
+
+                # Already in SENDING:
+                # Allow same active upload while handle stays open (or initial 0.4s open burst);
+                # reject if Telegram already closed the upload handle and user tries a 2nd send!
+                if not sess.get("sending_saw_closed") and sess["grace_until"] > now_ts:
+                    return None
+                self.active_in_flight_uploads.pop(key, None)
+
             if key in self.active_in_flight_downloads:
                 return None
 
-        now_ts = time.time()
         with self._recent_downloads_lock:
             dl_exp = self._recent_downloads.get(norm_path_lower)
             if dl_exp is not None:
@@ -1072,12 +1101,20 @@ class DLPWatchdog:
                         # Consume one use immediately in memory
                         ex["uses_remaining"] -= 1
                         pass_id = ex.get("id")
+                        f_size = os.path.getsize(file_path) if os.path.exists(file_path) else 0
+                        f_hash = calculate_partial_sha256(file_path)
 
-                        # Register active in-flight session + 60s preview-to-send grace window
+                        # Register active in-flight session + 60s preview wait locked to file fingerprint
                         if pid is not None:
                             key = (pid, norm_path_lower)
-                            self.active_in_flight_uploads.add(key)
-                            self._upload_grace_until[key] = time.time() + 60.0
+                            self.active_in_flight_uploads[key] = {
+                                "stage": "PREVIEW_WAITING",
+                                "opened_at": now,
+                                "saw_closed": False,
+                                "grace_until": now + 60.0,
+                                "size": f_size,
+                                "hash": f_hash,
+                            }
 
                         # Enqueue audit record that this pass was used
                         if self.reporter:
@@ -1092,8 +1129,8 @@ class DLPWatchdog:
                                 "host": self.hostname,
                                 "file": file_path,
                                 "file_name": os.path.basename(file_path),
-                                "file_size_bytes": os.path.getsize(file_path) if os.path.exists(file_path) else 0,
-                                "partial_sha256": calculate_partial_sha256(file_path),
+                                "file_size_bytes": f_size,
+                                "partial_sha256": f_hash,
                                 "action_taken": "UPLOAD_PERMITTED",
                                 "pass_id": pass_id
                             })
@@ -1395,18 +1432,29 @@ class DLPWatchdog:
 
         self.watched_pids = new_watched
         self._sync_etw_state(bool(new_watched))
-        # Clean up completed uploads ONLY after handle closes AND 60s preview-to-send grace window expires
+        # Clean up completed uploads:
+        # - In PREVIEW_WAITING: allow up to 60s while user sits on Send File popup; mark saw_closed once preview handle closes
+        # - In SENDING: keep alive while handle stays open (+1.5s tail); once handle closes, mark sending_saw_closed so 2nd drop blocks!
         if self.active_in_flight_uploads:
             now_ts = time.time()
-            still_active = set()
-            for key in self.active_in_flight_uploads:
+            still_active: Dict[tuple, Dict[str, Any]] = {}
+            for key, sess in self.active_in_flight_uploads.items():
                 if key in current_open_handles:
-                    self._upload_grace_until[key] = now_ts + 60.0
-                    still_active.add(key)
-                elif self._upload_grace_until.get(key, 0.0) > now_ts:
-                    still_active.add(key)
+                    if sess["stage"] == "PREVIEW_WAITING" and sess["saw_closed"]:
+                        sess["stage"] = "SENDING"
+                        sess["sending_started_at"] = now_ts
+                        sess["sending_saw_closed"] = False
+                    elif sess["stage"] == "SENDING" and sess.get("sending_saw_closed"):
+                        continue  # Handle closed after Send, now re-opened -> expire immediately so 2nd upload blocks!
+                    sess["grace_until"] = now_ts + (60.0 if sess["stage"] == "PREVIEW_WAITING" else 1.5)
+                    still_active[key] = sess
                 else:
-                    self._upload_grace_until.pop(key, None)
+                    if sess["stage"] == "PREVIEW_WAITING":
+                        sess["saw_closed"] = True
+                    elif sess["stage"] == "SENDING":
+                        sess["sending_saw_closed"] = True
+                    if sess["grace_until"] > now_ts:
+                        still_active[key] = sess
             self.active_in_flight_uploads = still_active
         if self.active_in_flight_downloads:
             with self._recent_downloads_lock:

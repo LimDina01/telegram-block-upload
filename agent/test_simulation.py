@@ -131,7 +131,7 @@ def test_dlp_detection():
 
     # Simulate Telegram closing the handle upon upload completion
     norm_p = os.path.normpath(special_fbx).lower()
-    watchdog.active_in_flight_uploads.discard((mock_pid, norm_p))
+    watchdog.active_in_flight_uploads.pop((mock_pid, norm_p), None)
 
     # Second attempt (new handle / second upload attempt): Must be BLOCKED!
     reason2 = watchdog.is_violation(special_fbx, pid=mock_pid)
@@ -208,7 +208,7 @@ def test_dlp_detection():
         os.remove(fp)
     print(" -> PASSED: Strict anti-spoofing blocks disguised 3D files & allows genuine docs!")
 
-    print("[TEST 13] Testing 1-TIME PASS PREVIEW-TO-SEND GRACE WINDOW (60s)...")
+    print("[TEST 13] Testing 1-TIME PASS PREVIEW-TO-SEND, NO-RESEND, & FILE-SWAP PROTECTION...")
     preview_3dm = os.path.join(test_dir, "ring_preview.3dm")
     other_zip = os.path.join(test_dir, "other_unapproved.zip")
     with open(preview_3dm, "wb") as f:
@@ -224,22 +224,45 @@ def test_dlp_detection():
         "expires_at": time.time() + 900,
         "status": "ACTIVE",
     }]
-    # 1. User drops file -> Telegram Send File preview opens & closes handle
+    # 1. User drops file -> Preview opens (burns pass, enters PREVIEW_WAITING) -> preview handle closes
     assert watchdog.is_violation(preview_3dm, pid=mock_pid) is None
     assert watchdog.active_exemptions[0]["uses_remaining"] == 0
-    # 2. scan_cycle runs while handle is closed on the preview popup -> MUST stay permitted!
-    watchdog.scan_cycle()
-    assert watchdog.is_violation(preview_3dm, pid=mock_pid) is None, "Preview-to-Send grace window lost!"
-    # 3. Different blocked file MUST still be blocked immediately!
-    assert watchdog.is_violation(other_zip, pid=mock_pid) is not None, "Other file must still block!"
-    # 4. Once 60s grace window expires and scan_cycle runs -> re-upload MUST block!
+    watchdog.scan_cycle()  # marks saw_closed = True
     norm_prev = os.path.normpath(preview_3dm).lower()
-    watchdog._upload_grace_until[(mock_pid, norm_prev)] = time.time() - 1
+    assert watchdog.active_in_flight_uploads[(mock_pid, norm_prev)]["saw_closed"] is True
+
+    # 2. User sits on popup then clicks Send -> transitions PREVIEW_WAITING -> SENDING (permitted!)
+    assert watchdog.is_violation(preview_3dm, pid=mock_pid) is None, "Send after Preview must pass!"
+    assert watchdog.active_in_flight_uploads[(mock_pid, norm_prev)]["stage"] == "SENDING"
+
+    # 3. Upload finishes & handle closes -> scan_cycle marks sending_saw_closed = True
     watchdog.scan_cycle()
-    assert watchdog.is_violation(preview_3dm, pid=mock_pid) is not None, "Re-upload after grace must block!"
+    # Immediately trying to send the SAME file a 2nd time MUST BLOCK!
+    assert watchdog.is_violation(preview_3dm, pid=mock_pid) is not None, "2nd send of same file MUST block!"
+    # Different blocked file MUST block!
+    assert watchdog.is_violation(other_zip, pid=mock_pid) is not None, "Other file must still block!"
+
+    # 4. File-swap / rename attack: employee authorizes file A, then renames file B to match filename!
+    watchdog.active_exemptions = [{
+        "id": 1002,
+        "hostname": watchdog.hostname,
+        "target_file": "ring_preview.3dm",
+        "allowed_uses": 1,
+        "uses_remaining": 1,
+        "expires_at": time.time() + 900,
+        "status": "ACTIVE",
+    }]
+    assert watchdog.is_violation(preview_3dm, pid=mock_pid) is None
+    watchdog.scan_cycle()
+    # Overwrite/rename a different file onto ring_preview.3dm!
+    with open(preview_3dm, "wb") as f:
+        f.write(b"DIFFERENT_STOLEN_3D_MODEL_SWAPPED_IN")
+    swap_res = watchdog.is_violation(preview_3dm, pid=mock_pid)
+    assert swap_res is not None and "swapped" in swap_res.lower(), f"Expected swap block, got: {swap_res}"
+
     os.remove(preview_3dm)
     os.remove(other_zip)
-    print(" -> PASSED: 1-Time Pass survives Send File preview delay without burning extra uses!")
+    print(" -> PASSED: Preview-to-Send works, 2nd send blocks immediately, & file-swap blocks!")
 
     print("\n[SUCCESS] All DLP detection tests passed perfectly!\n")
 
