@@ -911,6 +911,7 @@ class DLPWatchdog:
         self._recent_killed_pids: Dict[int, float] = {}
         self._recent_downloads_lock = threading.Lock()
         self._recent_downloads: Dict[str, float] = {}  # norm_path_lower -> expires_at (15s TTL)
+        self.active_in_flight_downloads = set()        # set of (pid, norm_path_lower) kept alive until handle closes
         self.policy_sync_thread = threading.Thread(target=self._policy_sync_worker, daemon=True)
         self.policy_sync_thread.start()
         self.identity_thread = threading.Thread(target=self._start_identity_bridge, daemon=True)
@@ -1005,8 +1006,11 @@ class DLPWatchdog:
         norm_path = os.path.normpath(file_path)
         norm_path_lower = norm_path.lower()
 
-        # 0. Check Active In-Flight Authorized Upload Sessions & Recent Telegram Downloads
-        if pid is not None and (pid, norm_path_lower) in self.active_in_flight_uploads:
+        # 0. Check Active In-Flight Authorized Upload Sessions & Active/Recent Telegram Downloads
+        if pid is not None and (
+            (pid, norm_path_lower) in self.active_in_flight_uploads
+            or (pid, norm_path_lower) in self.active_in_flight_downloads
+        ):
             return None
 
         now_ts = time.time()
@@ -1094,7 +1098,13 @@ class DLPWatchdog:
         # 4. Universal Download Protection:
         # Ignore active incoming download streams & temporary download files anywhere on PC
         # (Telegram Desktop uses .tdesktop temporary streaming files during download)
-        if ".tdesktop" in norm_path_lower or ext in ('.part', '.tdesktop', '.crdownload', '.download', '.tmp'):
+        if ".tdesktop" in norm_path_lower:
+            td_idx = norm_path_lower.find(".tdesktop")
+            if td_idx > 0:
+                with self._recent_downloads_lock:
+                    self._recent_downloads[norm_path_lower[:td_idx]] = time.time() + 15.0
+            return None
+        if ext in ('.part', '.tdesktop', '.crdownload', '.download', '.tmp'):
             return None
 
         # Check if file is freshly created by Telegram (0-byte file initialization during Save As)
@@ -1263,6 +1273,10 @@ class DLPWatchdog:
             self._recent_downloads[norm_low] = exp
             if final_low:
                 self._recent_downloads[final_low] = exp
+            if pid:
+                self.active_in_flight_downloads.add((pid, norm_low))
+                if final_low:
+                    self.active_in_flight_downloads.add((pid, final_low))
 
     def _on_etw_file_read(self, pid: int, file_path: str):
         """Real-time 0ms callback from Windows Kernel-File ETW when Telegram opens/reads a file."""
@@ -1374,9 +1388,12 @@ class DLPWatchdog:
 
         self.watched_pids = new_watched
         self._sync_etw_state(bool(new_watched))
-        # Clean up completed uploads whose file handles have now been closed
+        # Clean up completed uploads/downloads whose file handles have now been closed
         if self.active_in_flight_uploads:
             self.active_in_flight_uploads.intersection_update(current_open_handles)
+        if self.active_in_flight_downloads:
+            with self._recent_downloads_lock:
+                self.active_in_flight_downloads.intersection_update(current_open_handles)
 
     def _sync_etw_state(self, has_targets: bool):
         """Starts Create-only ETW when Telegram opens, and stops it 5s after Telegram closes (0% idle CPU)."""
