@@ -908,6 +908,10 @@ class DLPWatchdog:
         # Also locks (size, partial_sha256) so swapping/renaming a different file to the allowed filename is blocked.
         self.active_in_flight_uploads: Dict[tuple, Dict[str, Any]] = {}
         self.watched_pids: Set[int] = set()
+        self.pids_with_open_dialog: Set[int] = set()
+        self._dialog_lock = threading.Lock()
+        self._last_dialog_heartbeat = 0.0
+        self._last_dialog_spawn_try = 0.0
         self._kill_lock = threading.Lock()
         self._recent_killed_pids: Dict[int, float] = {}
         self._recent_downloads_lock = threading.Lock()
@@ -917,6 +921,8 @@ class DLPWatchdog:
         self.policy_sync_thread.start()
         self.identity_thread = threading.Thread(target=self._start_identity_bridge, daemon=True)
         self.identity_thread.start()
+        self.dialog_udp_thread = threading.Thread(target=self._start_dialog_udp_listener, daemon=True)
+        self.dialog_udp_thread.start()
 
         # On-demand 0ms Kernel-File ETW Create Hook (only active while Telegram is running!)
         self.etw_monitor = None
@@ -967,6 +973,57 @@ class DLPWatchdog:
             srv.serve_forever()
         except Exception:
             pass
+
+    def _start_dialog_udp_listener(self):
+        """Receives instant 0.02ms UDP updates from Session 1 about open #32770 File Dialogs."""
+        if os.name != "nt":
+            return
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.bind(("127.0.0.1", 47292))
+        except Exception:
+            return
+        while True:
+            try:
+                data, _ = sock.recvfrom(4096)
+                msg = json.loads(data.decode("utf-8"))
+                pids = {int(p) for p in msg.get("pids", [])}
+                with self._dialog_lock:
+                    self.pids_with_open_dialog = pids
+                    self._last_dialog_heartbeat = time.time()
+            except Exception:
+                time.sleep(0.1)
+
+    def _ensure_dialog_monitor(self):
+        """Ensures a Session 1 #32770 dialog monitor is active while Telegram is running."""
+        if os.name != "nt" or self.action != "kill":
+            return
+        now = time.time()
+        with self._dialog_lock:
+            if (now - self._last_dialog_heartbeat) < 6.0:
+                return
+            self.pids_with_open_dialog.clear()
+        if (now - self._last_dialog_spawn_try) < 5.0:
+            return
+        self._last_dialog_spawn_try = now
+
+        cur_sid = _get_process_session_id(os.getpid())
+        if cur_sid is not None and cur_sid > 0:
+            if not getattr(self, "_local_dialog_thread_started", False):
+                self._local_dialog_thread_started = True
+                threading.Thread(target=run_dialog_monitor, args=(0,), daemon=True).start()
+            return
+
+        exe = sys.executable if getattr(sys, "frozen", False) else sys.executable
+        script_arg = "" if getattr(sys, "frozen", False) else f' "{os.path.abspath(__file__)}"'
+        cmd = f'"{exe}"{script_arg} --dialog-monitor --parent={os.getpid()}'
+        _launch_in_active_user_session(exe, cmd_line=cmd, hide_window=True)
+
+    def _has_open_dialog(self, pid: int) -> bool:
+        with self._dialog_lock:
+            if (time.time() - self._last_dialog_heartbeat) > 6.0:
+                return False
+            return pid in self.pids_with_open_dialog
 
     def _policy_sync_worker(self):
         """Periodically syncs active admin exemptions from Central Management Server."""
@@ -1326,6 +1383,9 @@ class DLPWatchdog:
         """Real-time 0ms callback from Windows Kernel-File ETW when Telegram opens/reads a file."""
         if pid not in self.watched_pids:
             return
+        # Ignore Explorer/Shell thumbnail & zipfldr probes while #32770 Browse dialog is open
+        if self._has_open_dialog(pid):
+            return
         if not file_path:
             return
         # Allow UNC network share paths even if SYSTEM lacks SMB stat() access
@@ -1411,6 +1471,8 @@ class DLPWatchdog:
                 pid = proc.pid
                 new_watched.add(pid)
                 self.watched_pids.add(pid)
+                if self._has_open_dialog(pid):
+                    continue
                 # Query open file handles safely (immune to $Extend\$Deleted WinError 5)
                 open_paths = self._safe_get_open_files(proc)
 
@@ -1467,6 +1529,7 @@ class DLPWatchdog:
         now = time.time()
         if has_targets:
             self._last_target_seen_at = now
+            self._ensure_dialog_monitor()
             if (self.etw_monitor is None or not self.etw_monitor.active) and now >= self._etw_retry_after:
                 try:
                     mon = ETWFileMonitor(self._get_watched_pids, self._on_etw_file_read, self._on_etw_file_download)
@@ -1568,8 +1631,102 @@ def watch_and_revive_supervisor(parent_pid: int):
     t.start()
 
 
+def run_dialog_monitor(parent_pid: int = 0):
+    """
+    Lightweight Session 1 helper (0% idle CPU via GetMessageW + SetWinEventHook).
+    Detects visible #32770 File Picker dialogs and pushes the owning PIDs via
+    UDP loopback (127.0.0.1:47292) so folder browsing never false-triggers DLP.
+    """
+    if os.name != "nt":
+        return
+
+    import ctypes.wintypes as wt
+    kernel32 = ctypes.windll.kernel32
+    user32 = ctypes.windll.user32
+
+    if parent_pid > 0:
+        def _parent_watch():
+            try:
+                SYNCHRONIZE = 0x00100000
+                hp = kernel32.OpenProcess(SYNCHRONIZE, False, parent_pid)
+                if hp and hp != -1:
+                    kernel32.WaitForSingleObject(hp, 0xFFFFFFFF)
+                    kernel32.CloseHandle(hp)
+            except Exception:
+                pass
+            os._exit(0)
+        threading.Thread(target=_parent_watch, daemon=True).start()
+
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+    def _scan_visible_dialog_pids() -> Set[int]:
+        found: Set[int] = set()
+        buf = ctypes.create_unicode_buffer(32)
+
+        def _enum_cb(hwnd, _lp):
+            if user32.IsWindowVisible(hwnd):
+                user32.GetClassNameW(hwnd, buf, 32)
+                if buf.value == "#32770":
+                    pid = wt.DWORD(0)
+                    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                    if pid.value > 0:
+                        found.add(int(pid.value))
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
+        return found
+
+    last_sent: Optional[Set[int]] = None
+    last_ping = 0.0
+
+    def _push_state(force: bool = False):
+        nonlocal last_sent, last_ping
+        now = time.time()
+        pids = _scan_visible_dialog_pids()
+        if force or pids != last_sent or (now - last_ping) >= 2.0:
+            payload = json.dumps({"pids": sorted(pids)}).encode("utf-8")
+            try:
+                udp.sendto(payload, ("127.0.0.1", 47292))
+            except Exception:
+                pass
+            last_sent = pids
+            last_ping = now
+
+    WINEVENTPROC = ctypes.WINFUNCTYPE(
+        None, wt.HANDLE, wt.DWORD, wt.HWND, wt.LONG, wt.LONG, wt.DWORD, wt.DWORD
+    )
+    cls_buf = ctypes.create_unicode_buffer(32)
+
+    def _win_event_cb(hook, evt, hwnd, id_obj, id_child, tid, ms):
+        if id_obj == 0 and id_child == 0 and hwnd:
+            user32.GetClassNameW(hwnd, cls_buf, 32)
+            if cls_buf.value == "#32770":
+                _push_state(force=True)
+
+    cb_ref = WINEVENTPROC(_win_event_cb)
+    # EVENT_OBJECT_DESTROY (0x8001) .. EVENT_OBJECT_HIDE (0x8003)
+    hook = user32.SetWinEventHook(0x8001, 0x8003, 0, cb_ref, 0, 0, 0)
+    timer_id = user32.SetTimer(0, 0, 2000, None)
+    _push_state(force=True)
+
+    msg = wt.MSG()
+    WM_TIMER = 0x0113
+    try:
+        while user32.GetMessageW(ctypes.byref(msg), 0, 0, 0) > 0:
+            if msg.message == WM_TIMER:
+                _push_state(force=False)
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+    finally:
+        if hook:
+            user32.UnhookWinEvent(hook)
+        if timer_id:
+            user32.KillTimer(0, timer_id)
+
+
 if __name__ == "__main__":
-    # Check if launched as worker or supervisor
+    is_dialog_monitor = "--dialog-monitor" in sys.argv
     is_worker = "--worker" in sys.argv
     parent_pid = 0
     for arg in sys.argv:
@@ -1579,7 +1736,9 @@ if __name__ == "__main__":
             except Exception:
                 pass
 
-    if not is_worker:
+    if is_dialog_monitor:
+        run_dialog_monitor(parent_pid)
+    elif not is_worker:
         # Run as Self-Healing Supervisor
         run_supervisor()
     else:
