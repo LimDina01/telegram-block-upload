@@ -904,8 +904,10 @@ class DLPWatchdog:
         self.active_exemptions = []
         self.exemptions_lock = threading.Lock()
         # In-Flight Authorized Upload Sessions: set of (pid, norm_path_lower)
-        # Keeps large uploads alive uninterrupted even if transmission exceeds the initial time window
+        # Keeps large uploads alive uninterrupted AND preserves a 60s grace window
+        # while the user sits on Telegram's "Send File" preview popup before clicking Send.
         self.active_in_flight_uploads = set()
+        self._upload_grace_until: Dict[tuple, float] = {}
         self.watched_pids: Set[int] = set()
         self._kill_lock = threading.Lock()
         self._recent_killed_pids: Dict[int, float] = {}
@@ -1007,11 +1009,14 @@ class DLPWatchdog:
         norm_path_lower = norm_path.lower()
 
         # 0. Check Active In-Flight Authorized Upload Sessions & Active/Recent Telegram Downloads
-        if pid is not None and (
-            (pid, norm_path_lower) in self.active_in_flight_uploads
-            or (pid, norm_path_lower) in self.active_in_flight_downloads
-        ):
-            return None
+        if pid is not None:
+            key = (pid, norm_path_lower)
+            if key in self.active_in_flight_uploads:
+                # Refresh 60s grace window whenever Telegram re-opens/reads the authorized file
+                self._upload_grace_until[key] = time.time() + 60.0
+                return None
+            if key in self.active_in_flight_downloads:
+                return None
 
         now_ts = time.time()
         with self._recent_downloads_lock:
@@ -1068,9 +1073,11 @@ class DLPWatchdog:
                         ex["uses_remaining"] -= 1
                         pass_id = ex.get("id")
 
-                        # Register active in-flight session so long uploads are not killed mid-transfer
+                        # Register active in-flight session + 60s preview-to-send grace window
                         if pid is not None:
-                            self.active_in_flight_uploads.add((pid, norm_path_lower))
+                            key = (pid, norm_path_lower)
+                            self.active_in_flight_uploads.add(key)
+                            self._upload_grace_until[key] = time.time() + 60.0
 
                         # Enqueue audit record that this pass was used
                         if self.reporter:
@@ -1388,9 +1395,19 @@ class DLPWatchdog:
 
         self.watched_pids = new_watched
         self._sync_etw_state(bool(new_watched))
-        # Clean up completed uploads/downloads whose file handles have now been closed
+        # Clean up completed uploads ONLY after handle closes AND 60s preview-to-send grace window expires
         if self.active_in_flight_uploads:
-            self.active_in_flight_uploads.intersection_update(current_open_handles)
+            now_ts = time.time()
+            still_active = set()
+            for key in self.active_in_flight_uploads:
+                if key in current_open_handles:
+                    self._upload_grace_until[key] = now_ts + 60.0
+                    still_active.add(key)
+                elif self._upload_grace_until.get(key, 0.0) > now_ts:
+                    still_active.add(key)
+                else:
+                    self._upload_grace_until.pop(key, None)
+            self.active_in_flight_uploads = still_active
         if self.active_in_flight_downloads:
             with self._recent_downloads_lock:
                 self.active_in_flight_downloads.intersection_update(current_open_handles)

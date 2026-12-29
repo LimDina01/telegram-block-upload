@@ -208,6 +208,39 @@ def test_dlp_detection():
         os.remove(fp)
     print(" -> PASSED: Strict anti-spoofing blocks disguised 3D files & allows genuine docs!")
 
+    print("[TEST 13] Testing 1-TIME PASS PREVIEW-TO-SEND GRACE WINDOW (60s)...")
+    preview_3dm = os.path.join(test_dir, "ring_preview.3dm")
+    other_zip = os.path.join(test_dir, "other_unapproved.zip")
+    with open(preview_3dm, "wb") as f:
+        f.write(b"3D Geometry File Format 7.0")
+    with open(other_zip, "wb") as f:
+        f.write(b"PK\x03\x04zipdata")
+    watchdog.active_exemptions = [{
+        "id": 1001,
+        "hostname": watchdog.hostname,
+        "target_file": "ring_preview.3dm",
+        "allowed_uses": 1,
+        "uses_remaining": 1,
+        "expires_at": time.time() + 900,
+        "status": "ACTIVE",
+    }]
+    # 1. User drops file -> Telegram Send File preview opens & closes handle
+    assert watchdog.is_violation(preview_3dm, pid=mock_pid) is None
+    assert watchdog.active_exemptions[0]["uses_remaining"] == 0
+    # 2. scan_cycle runs while handle is closed on the preview popup -> MUST stay permitted!
+    watchdog.scan_cycle()
+    assert watchdog.is_violation(preview_3dm, pid=mock_pid) is None, "Preview-to-Send grace window lost!"
+    # 3. Different blocked file MUST still be blocked immediately!
+    assert watchdog.is_violation(other_zip, pid=mock_pid) is not None, "Other file must still block!"
+    # 4. Once 60s grace window expires and scan_cycle runs -> re-upload MUST block!
+    norm_prev = os.path.normpath(preview_3dm).lower()
+    watchdog._upload_grace_until[(mock_pid, norm_prev)] = time.time() - 1
+    watchdog.scan_cycle()
+    assert watchdog.is_violation(preview_3dm, pid=mock_pid) is not None, "Re-upload after grace must block!"
+    os.remove(preview_3dm)
+    os.remove(other_zip)
+    print(" -> PASSED: 1-Time Pass survives Send File preview delay without burning extra uses!")
+
     print("\n[SUCCESS] All DLP detection tests passed perfectly!\n")
 
     # Clean up test files
